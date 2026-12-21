@@ -254,7 +254,7 @@ app.post("/api/orders", limit(40), async (req, res) => {
           price_data: {
             currency: "inr",
             unit_amount: bill.total * 100,
-            product_data: { name: "Stickerly order " + row.id },
+            product_data: { name: "The Sticker Club order " + row.id },
           },
         },
       ],
@@ -374,5 +374,5 @@ if (dev) {
   app.use(vite.middlewares);
 } else app.use(express.static("dist"));
 app.listen(port, "0.0.0.0", () =>
-  console.log("Stickerly listening on " + port),
+  console.log("The Sticker Club listening on " + port),
 );

@@ -15,7 +15,17 @@ import {
   X,
   ChevronDown,
   ChevronRight,
-  ChevronLeft,
+  ArrowUp,
+  ArrowDownWideNarrow,
+  Cat,
+  Gamepad2,
+  Orbit,
+  Quote,
+  Trees,
+  Flame,
+  LayoutGrid,
+  Crown,
+  TicketPercent,
   ArrowRight,
   Plus,
   Minus,
@@ -27,15 +37,15 @@ import {
   Droplets,
   Layers,
   Package,
-  Copy,
   ZoomIn,
   SlidersHorizontal,
   ArrowLeft,
   LockKeyhole,
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
-import "@fontsource-variable/fraunces/full.css";
+import "@fontsource/anton/latin-400.css";
 import "./style.css";
+import "./shop.css";
 import {
   categories,
   collections,
@@ -45,7 +55,7 @@ import {
   price,
   totals,
 } from "./catalog";
-import { Star, Logo, Hero, shop } from "./art";
+import { Star, Logo, Hero, shop, Rays } from "./art";
 const ctx = createContext();
 const useStore = () => useContext(ctx);
 const money = (n) => "₹" + n.toLocaleString("en-IN");
@@ -118,13 +128,68 @@ function Icon({ icon: Icon, label, children, ...props }) {
     </button>
   );
 }
+function Announcement() {
+  const { code, setCode } = useStore();
+  return (
+    <div className="announcement">
+      <span>
+        <Truck size={16} />
+        Free shipping on orders ₹499+
+      </span>
+      <Star />
+      <button
+        onClick={() => setCode(code ? "" : "STICK15")}
+        aria-pressed={!!code}
+        title={code ? "Remove discount" : "Apply discount at checkout"}
+      >
+        {code ? (
+          <>
+            <Check size={16} />
+            15% off applied · Undo
+          </>
+        ) : (
+          <>
+            Get 15% off with <b>STICK15</b>
+            <TicketPercent size={16} />
+          </>
+        )}
+      </button>
+    </div>
+  );
+}
+function SearchField({ mobile = false }) {
+  const { q, searchCatalog } = useStore();
+  return (
+    <form
+      role="search"
+      className="navSearch"
+      onSubmit={(e) => {
+        e.preventDefault();
+        searchCatalog(q);
+        e.currentTarget.querySelector("input").blur();
+      }}
+    >
+      <Search size={18} />
+      <input
+        type="search"
+        autoFocus={mobile}
+        aria-label="Search stickers"
+        placeholder="Search stickers..."
+        value={q}
+        onChange={(e) => searchCatalog(e.target.value)}
+      />
+    </form>
+  );
+}
 function Header() {
-  const { page, cart, wish, open, user } = useStore();
+  const { page, cart, wish, open, user, mobileSearch, setMobileSearch } =
+    useStore();
   const [drop, setDrop] = useState("");
   const ref = useRef(null);
   useEffect(() => {
     const outside = (e) => {
       if (!ref.current?.contains(e.target) || e.key === "Escape") setDrop("");
+      if (e.key === "Escape") setMobileSearch(false);
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", outside);
@@ -134,82 +199,93 @@ function Header() {
     };
   }, []);
   return (
-    <header
-      onClick={(e) => {
-        if (e.target.closest("a")) setDrop("");
-      }}
-    >
-      <div className="wrap nav">
-        <Icon
-          className="hamb"
-          icon={Menu}
-          label="Menu"
-          onClick={() => open("Menu")}
-        />
-        <Logo />
-        <nav ref={ref}>
-          <a className={!page ? "active" : ""} href="#/">
-            Home
-          </a>
-          {["Shop", "Collections"].map((title, i) => (
-            <div className="dropdown" key={title}>
-              <button
-                aria-expanded={drop === title}
-                className={page === "shop" && !i ? "active" : ""}
-                onClick={() => setDrop(drop === title ? "" : title)}
-              >
-                {title}
-                <ChevronDown size={15} />
-              </button>
-              {drop === title && (
-                <div className="popup">
-                  {(i ? collections : ["All Stickers", ...categories]).map(
-                    (c) => (
-                      <a key={c} href={shop(c === "All Stickers" ? "" : c)}>
-                        {c}
-                        <ChevronRight size={15} />
-                      </a>
-                    ),
-                  )}
-                </div>
-              )}
-            </div>
-          ))}
-          <a className={page === "about" ? "active" : ""} href="#/about">
-            About
-          </a>
-          <a className={page === "contact" ? "active" : ""} href="#/contact">
-            Contact
-          </a>
-        </nav>
-        <div className="actions">
-          <Icon icon={Search} label="Search" onClick={() => open("Search")} />
+    <>
+      <Announcement />
+      <header
+        onClick={(e) => {
+          if (e.target.closest("a")) setDrop("");
+        }}
+      >
+        <div className="wrap nav">
           <Icon
-            className="desk"
-            icon={UserRound}
-            label={user ? "My account" : "Sign in"}
-            onClick={() => open("Account")}
+            className="hamb"
+            icon={Menu}
+            label="Menu"
+            onClick={() => open("Menu")}
           />
-          <Icon
-            icon={Heart}
-            label="Wishlist"
-            className="wishTop"
-            onClick={() => open("Wishlist")}
-          >
-            {!!wish.length && <b>{wish.length}</b>}
-          </Icon>
-          <Icon
-            icon={ShoppingBag}
-            label="Shopping bag"
-            onClick={() => open("Your Cart")}
-          >
-            <b>{sumQty(cart)}</b>
-          </Icon>
+          <Logo />
+          <nav ref={ref}>
+            {["Shop", "Collections"].map((title, i) => (
+              <div className="dropdown" key={title}>
+                <button
+                  aria-expanded={drop === title}
+                  onClick={() => setDrop(drop === title ? "" : title)}
+                >
+                  {title}
+                  <ChevronDown size={15} />
+                </button>
+                {drop === title && (
+                  <div className="popup">
+                    {(i ? collections : ["All Stickers", ...categories]).map(
+                      (c) => (
+                        <a key={c} href={shop(c === "All Stickers" ? "" : c)}>
+                          {c}
+                          <ChevronRight size={15} />
+                        </a>
+                      ),
+                    )}
+                  </div>
+                )}
+              </div>
+            ))}
+            <a className={page === "about" ? "active" : ""} href="#/about">
+              Our Story
+            </a>
+            <a className={page === "track" ? "active" : ""} href="#/track">
+              Track Order
+            </a>
+          </nav>
+          <div className="actions">
+            <SearchField />
+            <Icon
+              className="mobileMagnify"
+              icon={mobileSearch ? X : Search}
+              label={mobileSearch ? "Close search" : "Search"}
+              onClick={() => setMobileSearch(!mobileSearch)}
+            />
+            <Icon
+              className="desk"
+              icon={UserRound}
+              label={user ? "My account" : "Sign in"}
+              onClick={() => open("Account")}
+            />
+            <Icon
+              icon={Heart}
+              label="Wishlist"
+              className="wishTop"
+              onClick={() => open("Wishlist")}
+            >
+              {!!wish.length && <b>{wish.length}</b>}
+            </Icon>
+            <Icon
+              icon={ShoppingBag}
+              label="Shopping bag"
+              onClick={() => open("Your Cart")}
+            >
+              <b>{sumQty(cart)}</b>
+            </Icon>
+          </div>
         </div>
-      </div>
-    </header>
+        {mobileSearch && (
+          <div className="mobileSearch">
+            <SearchField mobile />
+          </div>
+        )}
+      </header>
+    </>
   );
 }
+
 function Favorite({ id }) {
   const { wish, setWish } = useStore(),
     has = wish.includes(id);
@@ -225,27 +301,130 @@ function Favorite({ id }) {
     />
   );
 }
+const swatches = {
+  tiger: "#f6d9b8",
+  wave: "#d5e6ef",
+  cat: "#f9e4ac",
+  moth: "#e4ddef",
+  gt: "#d3e1cc",
+  koi: "#f8d7cc",
+  phones: "#e5e4d9",
+  astro: "#dae3f8",
+  tree: "#e1e6d2",
+  vibes: "#f7dea9",
+  calico: "#f4dcd1",
+  game: "#d7e6eb",
+  sunset: "#ead9ef",
+  smile: "#f5e7be",
+  shoes: "#d3e5dc",
+  ramen: "#f1d4c6",
+  ghost: "#ecd9df",
+  mountain: "#f8e0be",
+  console: "#ddd8ef",
+  sunflower: "#dde7ca",
+  frog: "#dce9c8",
+  dream: "#f3e1b9",
+  moon: "#edd8e7",
+  chill: "#f6d4bc",
+};
+const displayOrder = Object.keys(swatches);
+const featured = [
+  ...displayOrder.map(find).filter(Boolean),
+  ...products.filter((p) => !displayOrder.includes(p.id)),
+];
+const categoryIcons = [
+  LayoutGrid,
+  Flame,
+  Cat,
+  Gamepad2,
+  Orbit,
+  Quote,
+  Trees,
+  Crown,
+];
 function Card({ p }) {
-  const { add } = useStore();
+  const { inspect, add, cart, setCart, open } = useStore();
+  const [size, resize] = useState(
+    () => cart.find((i) => i.id === p.id)?.size || 7,
+  );
+  const line = cart.find((i) => i.id === p.id && i.size === size);
+  const show = () => inspect(p.id, size);
+  function change(qty) {
+    setCart(
+      cart
+        .map((i) => (i === line ? { ...i, qty } : i))
+        .filter((i) => i.qty > 0),
+    );
+  }
   return (
-    <article className="card">
+    <article className="card" style={{ "--swatch": swatches[p.id] }}>
       <div className="cardArt">
-        <a href={product(p.id)}>
-          <img loading="lazy" src={p.img} alt={p.name + " sticker"} />
-        </a>
+        <button
+          className="inspect"
+          aria-label={"Preview " + p.name}
+          onClick={show}
+        >
+          <img
+            loading="lazy"
+            decoding="async"
+            src={p.img}
+            alt={p.name + " sticker"}
+          />
+        </button>
         <Favorite id={p.id} />
       </div>
       <div className="cardInfo">
-        <div>
-          <a href={product(p.id)}>{p.name}</a>
-          <strong>{money(p.price)}</strong>
-        </div>
-        <Icon
-          icon={Plus}
-          className="quick"
-          label={"Add " + p.name + " to cart"}
-          onClick={() => add(p.id)}
-        />
+        <button className="cardName" onClick={show}>
+          {p.name}
+        </button>
+        <strong>{money(price(p.id, size))}</strong>
+      </div>
+      <div className="cardBuy">
+        <label>
+          <select
+            aria-label={p.name + " size"}
+            value={size}
+            onChange={(e) => resize(Number(e.target.value))}
+          >
+            {sizes.map((v) => (
+              <option key={v} value={v}>
+                {v} cm
+              </option>
+            ))}
+          </select>
+          <ChevronDown size={15} />
+        </label>
+        {line ? (
+          <div className="qty inBag">
+            <Icon
+              icon={line.qty === 1 ? Trash2 : Minus}
+              label={"Remove one " + p.name}
+              onClick={() => change(line.qty - 1)}
+            />
+            <button
+              onClick={() => open("Your Cart")}
+              aria-label={"Open cart, " + line.qty + " " + p.name}
+            >
+              {line.qty}
+              <span> in cart</span>
+            </button>
+            <Icon
+              icon={Plus}
+              label={"Add another " + p.name}
+              disabled={line.qty >= 50}
+              onClick={() => change(line.qty + 1)}
+            />
+          </div>
+        ) : (
+          <button
+            className="quick"
+            aria-label={"Add " + p.name + " to cart"}
+            onClick={() => add(p.id, size, 1, false, true)}
+          >
+            <Plus size={17} />
+            Add<span> to cart</span>
+          </button>
+        )}
       </div>
     </article>
   );
@@ -259,99 +438,207 @@ function Grid({ items }) {
     </div>
   );
 }
-function Showcase({
-  title = "Bestsellers",
-  items = products.filter((p) => p.tags.includes(title)),
-  link = title,
-}) {
-  const track = useRef();
-  function move(dir) {
-    const t = track.current,
-      max = t.scrollWidth - t.clientWidth;
-    t.scrollTo({
-      left:
-        dir === 1 && t.scrollLeft >= max - 2
-          ? 0
-          : dir === -1 && t.scrollLeft <= 2
-            ? max
-            : t.scrollLeft +
-              dir * (t.children[1].offsetLeft - t.children[0].offsetLeft),
-      behavior: "smooth",
-    });
-  }
+function SortMenu({ value, onChange }) {
   return (
-    <section className="showcase wrap">
-      <div className="sectionTitle">
-        <h2>
-          <Star />
-          {title}
-          <Star />
-        </h2>
-        <a href={shop(link)}>
-          View All <ArrowRight size={17} />
-        </a>
-      </div>
-      <div className="slider">
-        <div className="track" ref={track}>
-          {items.map((p) => (
-            <Card key={p.id} p={p} />
-          ))}
-        </div>
-        <Icon
-          className="prev"
-          label={"Previous " + title}
-          icon={ChevronLeft}
-          onClick={() => move(-1)}
-        />
-        <Icon
-          className="next"
-          label={"Next " + title}
-          icon={ChevronRight}
-          onClick={() => move(1)}
-        />
-      </div>
-    </section>
+    <label className="sortMenu">
+      <ArrowDownWideNarrow size={18} />
+      <span>Sort by</span> <strong>{value}</strong>
+      <ChevronDown size={16} />
+      <select
+        aria-label="Sort by"
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+      >
+        {["Featured", "Price low to high", "Price high to low", "Name A–Z"].map(
+          (o) => (
+            <option key={o}>{o}</option>
+          ),
+        )}
+      </select>
+    </label>
   );
 }
 function Home() {
-  const [copied, set] = useState(false);
+  const { q, tag, browse, searchCatalog, wish, resetId } = useStore();
+  const [sort, sortBy] = useState("Featured"),
+    [range, filter] = useState("All prices"),
+    [expand, toggle] = useState(false),
+    [saved, setSaved] = useState(false);
+  useEffect(() => {
+    filter("All prices");
+    setSaved(false);
+    sortBy("Featured");
+    toggle(false);
+  }, [resetId]);
+  const filtered = range !== "All prices" || saved;
+  function reset() {
+    filter("All prices");
+    setSaved(false);
+    sortBy("Featured");
+    browse("");
+  }
+  const items = featured.filter(
+    (p) =>
+      (!tag || p.tags.includes(tag)) &&
+      (!saved || wish.includes(p.id)) &&
+      q
+        .toLowerCase()
+        .trim()
+        .split(/\s+/)
+        .every((token) =>
+          (p.name + " sticker " + p.tags + " " + p.description)
+            .toLowerCase()
+            .includes(token),
+        ) &&
+      (range === "All prices" ||
+        (range === "Under ₹100" ? p.price < 100 : p.price >= 100)),
+  );
+  if (sort !== "Featured")
+    items.sort((a, b) =>
+      sort === "Name A–Z"
+        ? a.name.localeCompare(b.name)
+        : (a.price - b.price) * (sort === "Price low to high" ? 1 : -1),
+    );
   return (
     <>
       <Hero />
-      <Showcase />
-      <section className="promo wrap">
-        <div>
-          <h2>15% off your order</h2>
-          <p>
-            Use code{" "}
+      <section
+        id="stickers"
+        className="store wrap"
+        aria-labelledby="store-title"
+      >
+        <div className="shopHeading">
+          <div className="titleGroup">
+            <h2 id="store-title">
+              Shop stickers
+              <Rays />
+            </h2>
+            <span aria-live="polite">
+              {items.length} {items.length === 1 ? "design" : "designs"}
+            </span>
+          </div>
+          <div className="controls">
             <button
-              onClick={async () => {
-                try {
-                  await navigator.clipboard.writeText("STICK15");
-                  set(true);
-                } catch {
-                  set(false);
-                }
-              }}
+              className={"refine " + (filtered ? "applied" : "")}
+              aria-expanded={expand}
+              aria-controls="more-filters"
+              onClick={() => toggle(!expand)}
             >
-              STICK15 {copied ? <Check size={15} /> : <Copy size={15} />}
-            </button>{" "}
-            at checkout.
-          </p>
+              <SlidersHorizontal size={17} />
+              Filters{filtered ? " •" : ""}
+            </button>
+            <SortMenu value={sort} onChange={sortBy} />
+          </div>
         </div>
-        <div className="miniArt">
-          {["tiger", "moth", "tree"].map((id) => (
-            <img key={id} src={find(id).img} alt="" />
-          ))}
+        <div className="facets" aria-label="Sticker categories">
+          {["", ...categories].map((c, i) => {
+            const Mark = categoryIcons[i];
+            return (
+              <button
+                key={c}
+                aria-pressed={tag === c}
+                onClick={() => {
+                  if (!c) reset();
+                  else browse(c === tag ? "" : c, q);
+                }}
+              >
+                <Mark />
+                {c || "All"}
+              </button>
+            );
+          })}
         </div>
-        <a className="btn gold" href={shop("Premium")}>
-          Shop Premium <ArrowRight />
-        </a>
+        <div id="more-filters" hidden={!expand} className="extraFilters">
+          <label>
+            Collection
+            <select
+              value={collections.includes(tag) ? tag : ""}
+              onChange={(e) => browse(e.target.value, q)}
+            >
+              <option value="">All collections</option>
+              {collections.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Price for 7 cm
+            <select value={range} onChange={(e) => filter(e.target.value)}>
+              {["All prices", "Under ₹100", "₹100 and up"].map((o) => (
+                <option key={o}>{o}</option>
+              ))}
+            </select>
+          </label>
+          <label className="savedOnly">
+            <input
+              type="checkbox"
+              checked={saved}
+              onChange={(e) => setSaved(e.target.checked)}
+            />
+            Wishlist only
+          </label>
+          <button className="clear" onClick={reset}>
+            Reset all
+          </button>
+        </div>
+        {(q || filtered || (tag && !categories.includes(tag))) && (
+          <div className="activeFilters">
+            {q && (
+              <button onClick={() => searchCatalog("")}>
+                “{q}” <X size={15} />
+              </button>
+            )}
+            {tag && !categories.includes(tag) && (
+              <button onClick={() => browse("", q)}>
+                {tag} <X size={15} />
+              </button>
+            )}
+            {range !== "All prices" && (
+              <button onClick={() => filter("All prices")}>
+                {range} <X size={15} />
+              </button>
+            )}
+            {saved && (
+              <button onClick={() => setSaved(false)}>
+                Wishlist only <X size={15} />
+              </button>
+            )}
+            <button className="clear" onClick={reset}>
+              Reset all
+            </button>
+          </div>
+        )}
+        {items.length ? (
+          <Grid items={items} />
+        ) : (
+          <div className="empty">
+            <h2>No matches</h2>
+            <p>Try another search or clear your filters.</p>
+            <button className="btn dark" onClick={reset}>
+              Show all stickers
+            </button>
+          </div>
+        )}
+        {items.length > 0 && (
+          <div className="bottomLink">
+            <button onClick={scrollShop}>
+              <ArrowUp size={17} /> Back to stickers
+            </button>
+          </div>
+        )}
       </section>
-      <Showcase title="New Arrivals" />
     </>
   );
 }
+function scrollShop() {
+  document.getElementById("stickers")?.scrollIntoView({
+    block: "start",
+    behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "instant"
+      : "smooth",
+  });
+}
+
 function Empty({ title, text, link = "Shop All", to = shop() }) {
   return (
     <div className="empty">
@@ -365,93 +652,7 @@ function Empty({ title, text, link = "Shop All", to = shop() }) {
     </div>
   );
 }
-function Catalog({ tag, query }) {
-  const [q, setQ] = useState(query),
-    [sort, sortBy] = useState("Featured"),
-    [range, filter] = useState("All prices");
-  const items = products.filter(
-    (p) =>
-      (!tag || p.tags.includes(tag)) &&
-      [p.name, p.tags, p.description]
-        .join(" ")
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()) &&
-      (range === "All prices" ||
-        (range === "Under ₹100" ? p.price < 100 : p.price >= 100)),
-  );
-  if (sort !== "Featured")
-    items.sort((a, b) =>
-      sort === "Name A–Z"
-        ? a.name.localeCompare(b.name)
-        : (a.price - b.price) * (sort === "Price low to high" ? 1 : -1),
-    );
-  return (
-    <div className="wrap page">
-      <div className="pageHead">
-        <h1>{tag || "Shop All Stickers"}</h1>
-        <label className="search">
-          <Search size={20} />
-          <input
-            type="search"
-            value={q}
-            placeholder="Search stickers…"
-            onChange={(e) => setQ(e.target.value)}
-          />
-        </label>
-      </div>
-      <div className="chips">
-        {["", ...new Set([...categories, ...collections])].map((t) => (
-          <a key={t} href={shop(t)} className={tag === t ? "selected" : ""}>
-            {t || "All"}
-          </a>
-        ))}
-      </div>
-      <div className="filters">
-        <span>
-          {items.length} sticker{items.length !== 1 ? "s" : ""}
-        </span>
-        <SlidersHorizontal size={17} />
-        {[
-          [range, filter, ["All prices", "Under ₹100", "₹100 and up"]],
-          [
-            sort,
-            sortBy,
-            ["Featured", "Price low to high", "Price high to low", "Name A–Z"],
-          ],
-        ].map(([value, set, opts], i) => (
-          <select
-            key={i}
-            value={value}
-            onChange={(e) => set(e.target.value)}
-            aria-label={i ? "Sort by" : "Filter price"}
-          >
-            {opts.map((o) => (
-              <option key={o}>{o}</option>
-            ))}
-          </select>
-        ))}
-      </div>
-      {items.length ? (
-        <Grid items={items} />
-      ) : (
-        <div className="empty">
-          <h2>No stickers found</h2>
-          <p>Try a different search or price range.</p>
-          <button
-            className="btn dark"
-            onClick={() => {
-              filter("All prices");
-              setQ("");
-              location.hash = shop();
-            }}
-          >
-            Clear filters
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
+
 function Qty({ qty, set }) {
   return (
     <div className="qty">
@@ -471,23 +672,29 @@ function Qty({ qty, set }) {
     </div>
   );
 }
-function Details({ p }) {
+function Details({ p, popup = false, startSize = 7 }) {
   const { add, open } = useStore(),
-    [size, set] = useState(7),
+    [size, set] = useState(startSize),
+    [zoomed, zoom] = useState(false),
     [qty, change] = useState(1);
   return (
     <>
       <div className="wrap page">
-        <div className="crumb">
-          <a href="#/">Home</a> / <a href={shop()}>Shop</a> / {p.name}
-        </div>
+        {!popup && (
+          <div className="crumb">
+            <a href="#/">Home</a> / <a href={shop()}>Shop</a> / {p.name}
+          </div>
+        )}
         <div className="split">
-          <div className="productArt">
+          <div
+            className={"productArt" + (zoomed ? " magnified" : "")}
+            style={{ "--swatch": swatches[p.id] }}
+          >
             <Favorite id={p.id} />
             <button
               className="zoom"
-              onClick={() => open("Preview")}
-              aria-label="Zoom sticker"
+              onClick={() => (popup ? zoom(!zoomed) : open("Preview"))}
+              aria-label={zoomed ? "Zoom out" : "Zoom sticker"}
             >
               <img src={p.img} alt={p.name} />
               <ZoomIn />
@@ -497,7 +704,7 @@ function Details({ p }) {
             {p.tags.includes("Premium") && (
               <span className="badge">Premium Collection</span>
             )}
-            <h1>{p.name} Sticker</h1>
+            {popup ? <h2>{p.name}</h2> : <h1>{p.name} Sticker</h1>}
             <h3>{money(price(p.id, size))}</h3>
             <p>{p.description}</p>
             <div className="features">
@@ -518,6 +725,7 @@ function Details({ p }) {
             <div className="chips">
               {sizes.map((n) => (
                 <button
+                  aria-pressed={size === n}
                   className={size === n ? "selected" : ""}
                   key={n}
                   onClick={() => set(n)}
@@ -555,18 +763,18 @@ function Details({ p }) {
           </div>
         </div>
       </div>
-      <Showcase
-        title="You May Also Like"
-        link=""
-        items={products
-          .filter((i) => i !== p)
-          .sort(
-            (a, b) =>
-              Number(b.tags.includes(p.tags.split(" ")[0])) -
-              Number(a.tags.includes(p.tags.split(" ")[0])),
-          )
-          .slice(0, 8)}
-      />
+      {!popup && (
+        <section className="wrap related">
+          <h2>You may also like</h2>
+          <Grid
+            items={featured
+              .filter(
+                (x) => x.id !== p.id && x.tags.includes(p.tags.split(" ")[0]),
+              )
+              .slice(0, 4)}
+          />
+        </section>
+      )}
     </>
   );
 }
@@ -657,54 +865,7 @@ function Cart() {
     </>
   );
 }
-function SearchPanel() {
-  const [q, set] = useState(""),
-    items = products.filter((p) =>
-      (p.name + " " + p.tags + " " + p.description)
-        .toLowerCase()
-        .includes(q.trim().toLowerCase()),
-    );
-  return (
-    <>
-      <form
-        className="search"
-        onSubmit={(e) => {
-          e.preventDefault();
-          location.hash = shop() + "?q=" + encodeURIComponent(q);
-        }}
-      >
-        <input
-          autoFocus
-          type="search"
-          placeholder="Search stickers…"
-          value={q}
-          onChange={(e) => set(e.target.value)}
-        />
-        <button aria-label="Search catalog">
-          <Search />
-        </button>
-      </form>
-      <h3>{q ? "Results (" + items.length + ")" : "Popular stickers"}</h3>
-      {items.slice(0, 6).map((p) => (
-        <a href={product(p.id)} className="line" key={p.id}>
-          <img src={p.img} alt="" />
-          <b className="grow">{p.name}</b>
-          {money(p.price)}
-        </a>
-      ))}
-      {items.length ? (
-        <a
-          href={shop() + "?q=" + encodeURIComponent(q)}
-          className="btn full dark"
-        >
-          View All <ArrowRight />
-        </a>
-      ) : (
-        <p>No matches. Try “cat” or “nature”.</p>
-      )}
-    </>
-  );
-}
+
 const shippingFields = [
   ["name", "Full name", "text", "name"],
   ["email", "Email", "email", "email"],
@@ -758,6 +919,10 @@ function Checkout() {
     [msg, message] = useState(""),
     [busy, setBusy] = useState(false),
     [error, err] = useState("");
+  useEffect(() => {
+    setPromo(code);
+    message("");
+  }, [code]);
   const [key] = useState(
     () =>
       crypto.randomUUID?.() ||
@@ -1151,7 +1316,7 @@ function Information({ page }) {
     return (
       <div className="page wrap split about">
         <div>
-          <h1>About Stickerly</h1>
+          <h1>About The Sticker Club</h1>
           <p>
             We make vinyl stickers for the everyday things you carry. A koi for
             your sketchbook. A tiny astronaut for your water bottle. A cat in
@@ -1203,7 +1368,7 @@ function Information({ page }) {
   );
 }
 function Drawer() {
-  const { panel, open, wish, cart, slug } = useStore(),
+  const { panel, open, wish, cart, slug, selection } = useStore(),
     ref = useRef(null);
   useEffect(() => {
     let el = ref.current;
@@ -1217,7 +1382,14 @@ function Drawer() {
   const menu = panel === "Menu";
   return (
     <dialog
-      className={panel === "Preview" ? "preview" : ""}
+      aria-label={panel}
+      className={
+        panel === "Preview"
+          ? "preview"
+          : panel === "Quick look"
+            ? "quickLook"
+            : ""
+      }
       ref={ref}
       onCancel={() => open("")}
       onClick={(e) => {
@@ -1252,7 +1424,7 @@ function Drawer() {
                 </a>
               ))}
             </details>
-            <a href="#/about">About</a>
+            <a href="#/about">Our Story</a>
             <a href="#/contact">Contact</a>
             <button onClick={() => open("Account")}>My account</button>
             <button onClick={() => open("Wishlist")}>
@@ -1271,8 +1443,8 @@ function Drawer() {
               text="Tap the heart on a sticker to save it here."
             />
           )
-        ) : panel === "Search" ? (
-          <SearchPanel />
+        ) : panel === "Quick look" ? (
+          <Details p={find(selection.id)} startSize={selection.size} popup />
         ) : panel === "Preview" ? (
           <img src={find(slug)?.img} alt="Sticker preview" />
         ) : (
@@ -1430,7 +1602,7 @@ function Footer() {
         <div className="wrap">
           <div>
             <Logo />
-            <p>Premium vinyl stickers for every vibe.</p>
+            <p>Premium die-cut vinyl stickers.</p>
           </div>
           <div>
             <b>Explore</b>
@@ -1452,7 +1624,7 @@ function Footer() {
           </div>
         </div>
         <small className="wrap">
-          © {new Date().getFullYear()} Stickerly. All rights reserved.
+          © {new Date().getFullYear()} The Sticker Club. All rights reserved.
         </small>
       </footer>
     </>
@@ -1491,14 +1663,45 @@ function App() {
     [wish, setWish] = useSaved("stick-wish", []),
     [receipt, save] = useSaved("stick-receipt", null),
     [user, setUser] = useState(null),
-    [code, setCode] = useState(""),
+    [savedCode, setCode] = useSaved("club-coupon", ""),
     [online, setOnline] = useState(false);
+  const code = savedCode === "STICK15" ? savedCode : "";
   const [path, search] = hash.split("?"),
     [, page = "", raw = ""] = path.split("/");
   let slug = "";
   try {
     slug = decodeURIComponent(raw);
   } catch {}
+  const onHome = !page || page === "shop";
+  const [resetId, resetStore] = useState(0),
+    [selection, select] = useState(null),
+    [mobileSearch, setMobileSearch] = useState(false);
+  const [tag, setTag] = useState(page === "shop" ? slug : ""),
+    [q, setQ] = useState(new URLSearchParams(search).get("q") || "");
+  const [notice, notify] = useState("");
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => notify(""), 2800);
+    return () => clearTimeout(timer);
+  }, [notice]);
+  function inspect(id, size) {
+    select({ id, size });
+    open("Quick look");
+  }
+  function browse(category = "", query = "") {
+    setTag(category);
+    setQ(query);
+    history[page === "shop" ? "replaceState" : "pushState"](
+      null,
+      "",
+      shop(category) + (query ? "?q=" + encodeURIComponent(query) : ""),
+    );
+    setHash(location.hash);
+    requestAnimationFrame(scrollShop);
+  }
+  function searchCatalog(value) {
+    browse(tag, value);
+  }
   useSubscription((service) => service.watchSession(setUser), []);
   useEffect(() => {
     if (!hosted)
@@ -1508,13 +1711,38 @@ function App() {
           setOnline(r.online);
         })
         .catch(() => {});
-    const change = () => {
+    function change() {
+      const next = location.hash;
+      const [path, search] = next.split("?");
+      const category = path.startsWith("#/shop");
+      let slug = "";
+      try {
+        slug = decodeURIComponent(path.split("/")[2] || "");
+      } catch {}
       open("");
-      window.scrollTo(0, 0);
-      setHash(location.hash);
+      resetStore((id) => id + 1);
+      setTag(category ? slug : "");
+      setQ(new URLSearchParams(search).get("q") || "");
+      setHash(next);
+      if (!category) setMobileSearch(false);
+      if (category) requestAnimationFrame(scrollShop);
+      else window.scrollTo(0, 0);
+    }
+    const repeat = (e) => {
+      const a = e.target.closest("a");
+      if (
+        a &&
+        (a.hash === location.hash || (a.hash === "#/" && !location.hash))
+      )
+        change();
     };
+    if (location.hash.startsWith("#/shop")) requestAnimationFrame(scrollShop);
     window.addEventListener("hashchange", change);
-    return () => window.removeEventListener("hashchange", change);
+    document.addEventListener("click", repeat);
+    return () => {
+      window.removeEventListener("hashchange", change);
+      document.removeEventListener("click", repeat);
+    };
   }, []);
   useEffect(() => {
     document.title =
@@ -1522,9 +1750,9 @@ function App() {
         ? find(slug)?.name
         : slug ||
           page.charAt(0).toUpperCase() + page.slice(1) ||
-          "Premium Vinyl Stickers") + " | Stickerly";
+          "Premium Vinyl Stickers") + " | The Sticker Club";
   }, [hash]);
-  function add(id, size = 7, qty = 1, buy = false) {
+  function add(id, size = 7, qty = 1, buy = false, quick = false) {
     const prev = cart.find((i) => i.id === id && i.size === size);
     setCart(
       prev
@@ -1536,7 +1764,9 @@ function App() {
     if (buy) {
       open("");
       location.hash = "#/checkout";
-    } else open("Your Cart");
+    } else if (quick && !panel)
+      notify(find(id).name + " · " + size + " cm added");
+    else open("Your Cart");
   }
   function complete(out) {
     save(out);
@@ -1549,6 +1779,15 @@ function App() {
       value={{
         page,
         slug,
+        inspect,
+        selection,
+        tag,
+        q,
+        resetId,
+        browse,
+        searchCatalog,
+        mobileSearch,
+        setMobileSearch,
         panel,
         open,
         cart,
@@ -1566,14 +1805,9 @@ function App() {
       }}
     >
       <Header />
-      <main key={hash}>
-        {!page ? (
+      <main key={onHome ? "store" : hash}>
+        {onHome ? (
           <Home />
-        ) : page === "shop" ? (
-          <Catalog
-            tag={slug}
-            query={new URLSearchParams(search).get("q") || ""}
-          />
         ) : page === "product" && find(slug) ? (
           <Details p={find(slug)} />
         ) : page === "cart" ? (
@@ -1606,6 +1840,20 @@ function App() {
         )}
       </main>
       <Footer />
+      {!panel && onHome && notice && (
+        <div role="status" className="added">
+          <Check size={18} />
+          {notice}
+          <button
+            onClick={() => {
+              notify("");
+              open("Your Cart");
+            }}
+          >
+            View cart
+          </button>
+        </div>
+      )}
       {panel && <Drawer key={panel} />}
     </ctx.Provider>
   );

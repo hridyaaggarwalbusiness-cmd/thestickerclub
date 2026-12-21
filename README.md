@@ -1,6 +1,6 @@
 # The Sticker Club
 
-This repository contains the Stickerly storefront, 24 sticker designs, and the store management tools.
+This repository contains The Sticker Club storefront, 24 sticker designs, and the store management tools.
 
 The React storefront has a Firebase Hosting build and a separate Express/SQLite development server. Use Node.js 24 and npm. Run the commands from the project root.
 
@@ -24,6 +24,7 @@ Open http://localhost:3000. The same server hosts the API and frontend. Use `npm
 | `tests/store.test.js` | Automated catalog and API tests |
 
 Run `npm run check` before pushing changes. It runs the tests and builds the production site. The lockfile records the dependency versions used by `npm ci`.
+Run `npm run test:storefront` after the build to exercise phone and desktop shopping in headless Chrome. Set `CHROME_PATH` if Chromium or Chrome is installed outside the standard Linux paths.
 
 ## Firebase production
 
