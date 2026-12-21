@@ -73,7 +73,10 @@ function friendly(e) {
 async function profile(auth, db) {
   const u = auth.currentUser;
   if (!u || u.isAnonymous) return null;
-  let manager = (await get(ref(db, "managers/" + u.uid))).val() === true;
+  const grant = (await get(ref(db, "managers/" + u.uid))).val();
+  // Email-bound invitations require a fresh verified token for the same UID and address.
+  let manager =
+    grant === true || (u.emailVerified && !!u.email && grant === u.email);
   if (!manager && u.emailVerified)
     manager = await get(ref(db, "ownerEmail"))
       .then((s) => s.val() === u.email)
@@ -83,6 +86,7 @@ async function profile(auth, db) {
     name: u.displayName || u.email.split("@")[0],
     email: u.email,
     verified: u.emailVerified,
+    pendingManager: !!u.email && grant === u.email && !u.emailVerified,
     manager,
   };
 }

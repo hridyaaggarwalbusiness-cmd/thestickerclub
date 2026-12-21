@@ -301,8 +301,9 @@ function Gate({ user, setUser }) {
                 <b>{user.email}</b>
               </p>
               <p>
-                This account needs manager access. Only the verified store owner
-                and approved managers can open the dashboard.
+                {user.pendingManager
+                  ? "Your manager invitation is ready. Verify this email, then sign out and back in to open the dashboard."
+                  : "This account needs manager access. Only the verified store owner and approved managers can open the dashboard."}
               </p>
               {hosted && !user.verified && (
                 <button className="gold" onClick={(e) => login(e, "verify")}>

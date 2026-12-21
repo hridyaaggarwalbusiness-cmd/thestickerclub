@@ -36,18 +36,18 @@ const seed = async (path, body) => {
   if (!r.ok) throw Error(await r.text());
 };
 const apps = [];
-function session(uid) {
+function session(uid, verified = true, email = uid + "@example.com") {
   const app = initializeApp(
     { projectId: ns, databaseURL: "https://" + ns + ".firebaseio.com" },
-    uid,
+    uid + "-" + apps.length,
   );
   apps.push(app);
   const db = getDatabase(app);
   connectDatabaseEmulator(db, "127.0.0.1", port, {
     mockUserToken: {
       sub: uid,
-      email: uid + "@example.com",
-      email_verified: true,
+      email,
+      email_verified: verified,
     },
   });
   return db;
@@ -59,7 +59,8 @@ try {
     JSON.parse(fs.readFileSync("database.rules.json")),
   );
   await seed("", {
-    managers: { manager: true },
+    ownerEmail: "owner@example.com",
+    managers: { manager: true, invited: "invited@example.com" },
     variants: { "cat-7": orderLine({ id: "cat", size: 7, qty: 1 }) },
   });
   const admin = session("manager"),
@@ -89,6 +90,16 @@ try {
   const path = "orders/" + "a".repeat(64);
   const next = "orders/" + "b".repeat(64);
   await set(ref(user, path), order());
+  const pending = session("invited", false),
+    wrong = session("invited", true, "wrong@example.com"),
+    other = session("another", true, "invited@example.com");
+  for (const account of [pending, wrong, other]) {
+    await deny(get(ref(account, "orders")));
+    await deny(set(ref(account, "shop/delivery"), { revision: 1 }));
+  }
+  for (const account of [session("invited"), session("owner")])
+    assert.equal((await get(ref(account, "orders"))).size, 1);
+  await deny(get(ref(session("owner", false), "orders")));
   await deny(get(ref(user, "orders")));
   await deny(get(ref(user, "ops")));
   await deny(set(ref(user, "shop/delivery"), { revision: 1 }));

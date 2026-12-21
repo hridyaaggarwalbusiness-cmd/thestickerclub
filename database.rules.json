@@ -14,7 +14,7 @@
       ".indexOn": [
         "uid"
       ],
-      ".read": "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))))",
+      ".read": "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )))",
       "$key": {
         ".write": "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/)",
         ".validate": "newData.hasChildren(['uid','receipt','shipping'])",
@@ -60,7 +60,7 @@
             ".validate": "newData.isNumber() && newData.val() == now"
           },
           "status": {
-            ".write": "auth != null && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))) && ((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && (newData.val() == 'Shipped' || newData.val() == 'Cancelled')) || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))))",
+            ".write": "auth != null && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && ((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && (newData.val() == 'Shipped' || newData.val() == 'Cancelled')) || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))))",
             ".validate": "data.exists() || newData.val() == 'Confirmed'"
           },
           "$other": {
@@ -89,16 +89,16 @@
           },
           ".read": "auth != null",
           "tracking": {
-            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val())) && data.parent().exists()",
-            ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))) && newData.isString() && newData.val().length <= 90"
+            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists()",
+            ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && newData.isString() && newData.val().length <= 90"
           },
           "carrier": {
-            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val())) && data.parent().exists()",
-            ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))) && newData.isString() && newData.val().length <= 90"
+            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists()",
+            ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && newData.isString() && newData.val().length <= 90"
           },
           "history": {
             "$step": {
-              ".write": "auth != null && !data.exists() && ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))) || $step == 'Cancelled')",
+              ".write": "auth != null && !data.exists() && ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) || $step == 'Cancelled')",
               ".validate": "newData.val() == now && newData.parent().parent().child('status').val() == $step && data.parent().parent().exists() && data.parent().parent().child('status').val() != $step"
             }
           }
@@ -136,7 +136,7 @@
       }
     },
     "messages": {
-      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
       "$id": {
         ".write": "auth != null && !data.exists() && newData.exists() && $id.matches(/^[A-Za-z0-9_-]{20}$/)",
         ".validate": "newData.hasChildren(['name','message','email','created'])",
@@ -160,18 +160,18 @@
     "shop": {
       ".read": true,
       "delivery": {
-        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
         ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)"
       },
       "stickers": {
         "$id": {
-          ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+          ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
           ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)"
         }
       },
       "discounts": {
         "$id": {
-          ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+          ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
           ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)"
         }
       }
@@ -179,18 +179,18 @@
     "art": {
       "$id": {
         ".read": true,
-        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val())) && !data.exists()",
+        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && !data.exists()",
         ".validate": "newData.isString() && newData.val().length <= 256000 && newData.val().beginsWith('data:image/webp;base64,')"
       }
     },
     "resolved": {
-      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
-      ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))"
+      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
+      ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )"
     },
     "ops": {
-      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
       "$key": {
-        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val())) && root.child('orders').child($key).exists()",
+        ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && root.child('orders').child($key).exists()",
         ".validate": "(!data.exists() && newData.child('version').val() == 1) || newData.child('version').val() == data.child('version').val()+1"
       }
     }

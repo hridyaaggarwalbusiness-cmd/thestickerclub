@@ -1,6 +1,6 @@
 import fs from "node:fs";
 const manager =
-  "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))";
+  "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )";
 const deny = { ".validate": false };
 const valid = (expr) => ({ ".validate": expr });
 const text = (min, max) =>
