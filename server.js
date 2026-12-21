@@ -5,7 +5,8 @@ import Stripe from "stripe";
 import { scrypt, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { sql, receipt } from "./db.js";
-import { totals, price } from "./src/catalog.js";
+import { changeConfig, orderChange } from "./src/operations.js";
+import { totals, configure, orderLine } from "./src/catalog.js";
 const app = express(),
   dev = process.argv.includes("--dev"),
   port = Number(process.env.PORT || 3000);
@@ -96,7 +97,7 @@ const limit = (max) =>
   });
 app.use(
   "/api",
-  express.json({ limit: "32kb" }),
+  express.json({ limit: "320kb" }),
   limit(500),
   (req, res, next) => {
     res.set("Cache-Control", "no-store");
@@ -121,6 +122,26 @@ app.use(
       );
     next();
   },
+);
+function config() {
+  const data = {};
+  for (const { path, value } of sql(
+    "SELECT * FROM shop WHERE path NOT LIKE 'art/%'",
+  ).all()) {
+    const [k, id] = path.split("/");
+    if (id) (data[k] ??= {})[id] = JSON.parse(value);
+    else data[k] = JSON.parse(value);
+  }
+  return data;
+}
+app.get("/api/config", (_, res) => res.json(config()));
+app.get("/api/art/:id", (req, res) =>
+  res.json(
+    JSON.parse(
+      sql("SELECT value FROM shop WHERE path=?").get("art/" + req.params.id)
+        ?.value || "null",
+    ),
+  ),
 );
 app.get("/api/me", (req, res) =>
   res.json({ user: req.user, online: Boolean(stripe) }),
@@ -210,16 +231,14 @@ app.post("/api/orders", limit(40), async (req, res) => {
     failure("Check your mobile number and PIN code.");
   let bill;
   try {
+    configure(config());
     bill = totals(items, code);
+    if (req.body.expected !== undefined && req.body.expected !== bill.total)
+      failure("Prices have changed. Refresh and review your order.");
   } catch (ex) {
     failure(ex.message);
   }
-  const lines = items.map(({ id, size, qty }) => ({
-    id,
-    size,
-    qty,
-    unit: price(id, size),
-  }));
+  const lines = items.map(orderLine);
   const ref = digest(
     JSON.stringify([key, method, lines, bill, shipping, req.user?.id]),
   );
@@ -242,6 +261,10 @@ app.post("/api/orders", limit(40), async (req, res) => {
     );
     row = getOrder(id);
   }
+  sql("INSERT OR IGNORE INTO ops VALUES(?,?)").run(
+    row.id,
+    JSON.stringify({ public: { code: code || "" } }),
+  );
   if (row.status !== "Pending payment") return res.json(receipt(row));
   const session = await stripe.checkout.sessions.create(
     {
@@ -312,46 +335,102 @@ app.get("/api/manage", (req, res) => {
     "SELECT * FROM orders WHERE status!='Pending payment' ORDER BY created DESC",
   )
     .all()
-    .map((row) => ({ ...receipt(row), shipping: JSON.parse(row.shipping) }));
+    .map((row) => ({
+      ...receipt(row),
+      ...JSON.parse(
+        sql("SELECT value FROM ops WHERE id=?").get(row.id)?.value || "{}",
+      ).private,
+      shipping: JSON.parse(row.shipping),
+    }));
   res.json({
     orders,
-    messages: sql("SELECT * FROM messages ORDER BY created DESC").all(),
+    messages: sql("SELECT * FROM messages ORDER BY created DESC")
+      .all()
+      .map((m) => ({
+        ...m,
+        closed: !!sql("SELECT 1 FROM ops WHERE id=?").get("msg" + m.id),
+      })),
   });
 });
+
+app.post("/api/manage/message", (req, res) => {
+  const { id, closed } = req.body;
+  if (!sql("SELECT id FROM messages WHERE id=?").get(id))
+    failure("Message not found.");
+  if (closed)
+    sql("INSERT OR REPLACE INTO ops VALUES(?,?)").run("msg" + id, "{}");
+  else sql("DELETE FROM ops WHERE id=?").run("msg" + id);
+  res.json({ saved: true });
+});
+app.post("/api/manage/config", (req, res) => {
+  try {
+    const [path, value] = changeConfig(req.body);
+    const existing = JSON.parse(
+      sql("SELECT value FROM shop WHERE path=?").get(path)?.value || "{}",
+    );
+    if ((existing.revision || 0) !== value.revision - 1)
+      failure("This item changed. Refresh before saving.");
+    if (req.body.art) {
+      if (
+        !/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(req.body.art) ||
+        req.body.art.length > 256000 ||
+        !value.img?.startsWith("art:")
+      )
+        failure("Invalid artwork.");
+      sql("INSERT INTO shop VALUES(?,?)").run(
+        "art/" + value.img.slice(4),
+        JSON.stringify(req.body.art),
+      );
+    }
+    sql("INSERT OR REPLACE INTO shop VALUES(?,?)").run(
+      path,
+      JSON.stringify(value),
+    );
+    res.json(config());
+  } catch (e) {
+    failure(e.message);
+  }
+});
 app.post("/api/manage/status", (req, res) => {
-  const { id, status } = req.body;
-  const row = getOrder(clean(id));
-  if (!row || typeof status !== "string") failure("Invalid order.");
-  const next = {
-    Confirmed: "Packing",
-    Packing: "Shipped",
-    Shipped: "Delivered",
-  };
-  if (!next[row.status] || next[row.status] !== status)
-    failure("Order status changed. Refresh your order list.");
-  const result = sql("UPDATE orders SET status=? WHERE id=? AND status=?").run(
-    status,
-    id,
-    row.status,
+  const b = req.body,
+    row = getOrder(clean(b.id));
+  if (!row || row.status === "Pending payment") failure("Invalid order.");
+  const ops = JSON.parse(
+    sql("SELECT value FROM ops WHERE id=?").get(row.id)?.value || "{}",
   );
-  if (result.changes !== 1)
-    failure("Order status changed. Refresh your order list.");
-  res.json({ status });
+  const current = { ...receipt(row), ...ops.private };
+  if ((current.version || 0) !== (b.version ?? current.version ?? 0))
+    failure("Order changed. Reopen the order.");
+  try {
+    const patch = orderChange(current, b, Date.now());
+    const isPrivate = ["note", "collect", "refund"].includes(b.action);
+    const part = isPrivate ? "private" : "public";
+    ops[part] = { ...ops[part], ...patch };
+    ops.private = { ...ops.private, version: (current.version || 0) + 1 };
+    if (patch.status)
+      sql("UPDATE orders SET status=? WHERE id=?").run(patch.status, row.id);
+    delete ops.public?.status;
+    sql("INSERT OR REPLACE INTO ops VALUES(?,?)").run(
+      row.id,
+      JSON.stringify(ops),
+    );
+    res.json(patch);
+  } catch (e) {
+    failure(e.message);
+  }
 });
 app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
 app.use((err, req, res, next) => {
   const status = err.status >= 400 && err.status < 500 ? err.status : 500;
   if (status === 500) console.error(err.name, err.code || "Request failed");
-  res
-    .status(status)
-    .json({
-      error:
-        status === 500
-          ? "Could not complete this request. Please try again."
-          : err.type
-            ? "Invalid input"
-            : err.message,
-    });
+  res.status(status).json({
+    error:
+      status === 500
+        ? "Could not complete this request. Please try again."
+        : err.type
+          ? "Invalid input"
+          : err.message,
+  });
 });
 if (dev) {
   const { createServer } = await import("vite");

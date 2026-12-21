@@ -6,6 +6,8 @@ export const db = new DatabaseSync(process.env.STORE_DB || "data/store.sqlite");
 db.exec(`
 PRAGMA journal_mode=WAL;
 PRAGMA busy_timeout=3000;
+CREATE TABLE IF NOT EXISTS shop(path TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT,email TEXT UNIQUE,salt TEXT,hash TEXT);
 CREATE TABLE IF NOT EXISTS managers(uid INTEGER PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY,uid INTEGER,expires INTEGER);
@@ -17,6 +19,9 @@ export function receipt(row) {
   if (!row) throw Error("Order not found");
   const { id, email, method, status, created } = row;
   return {
+    ...JSON.parse(
+      sql("SELECT value FROM ops WHERE id=?").get(id)?.value || "{}",
+    ).public,
     id,
     email,
     method,

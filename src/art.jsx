@@ -1,5 +1,6 @@
 import React from "react";
-import { find } from "./catalog";
+import { Artwork } from "./bridge";
+import { find, products } from "./catalog";
 import { ArrowRight } from "lucide-react";
 export const shop = (t) => "#/shop/" + encodeURIComponent(t || "");
 export function Logo() {
@@ -88,6 +89,8 @@ export function CategoryIcon({ index }) {
   );
 }
 export function Hero({ inspect }) {
+  const slots = ["cat", "vibes", "smile", "game", "astro"];
+  const other = products.filter((p) => !slots.includes(p.id));
   return (
     <section className="billboard">
       <div className="poster wrap">
@@ -118,16 +121,17 @@ export function Hero({ inspect }) {
           {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
             <Star key={n} className={"shine s" + n} />
           ))}
-          {["cat", "vibes", "smile", "game", "astro"].map((id) => {
-            const p = find(id);
+          {slots.map((id) => {
+            const p = find(id) || other.shift();
+            if (!p) return null;
             return (
               <button
                 className={"piece " + id}
                 key={id}
                 aria-label={"Explore " + p.name}
-                onClick={() => inspect(id, 7)}
+                onClick={() => inspect(p.id, 7)}
               >
-                <img src={p.img} alt={p.name} fetchPriority="high" />
+                <Artwork src={p.img} alt={p.name} fetchPriority="high" />
               </button>
             );
           })}

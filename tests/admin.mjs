@@ -1,0 +1,190 @@
+import { chromium } from "playwright-core";
+import { spawn, execFileSync } from "node:child_process";
+import { once } from "node:events";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+import { mkdirSync } from "node:fs";
+mkdirSync("work", { recursive: true });
+const env = {
+  ...process.env,
+  STORE_DB: "work/admin-" + randomUUID() + ".sqlite",
+  PORT: "4896",
+  STRIPE_SECRET_KEY: "",
+};
+const server = spawn(process.execPath, ["server.js"], {
+  env,
+  stdio: ["ignore", "pipe", "inherit"],
+});
+await once(server.stdout, "data");
+const base = "http://localhost:4896/";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || "/usr/bin/chromium",
+  args: ["--no-sandbox"],
+});
+try {
+  const p = await browser.newPage({ viewport: { width: 1400, height: 950 } }),
+    errors = [];
+  p.setDefaultTimeout(6500);
+  p.on("pageerror", (e) => errors.push(e.message));
+  p.on("dialog", async (d) => {
+    if (d.type() !== "confirm") console.log("Dialog", d.message());
+    await d.accept();
+  });
+  const route = (r) => p.goto(base + "admin.html#/" + r);
+  const click = (name, target = p) =>
+    target.getByRole("button", { name, exact: true }).first().click();
+  const fill = async (data, page = p) => {
+    for (const [key, value] of Object.entries(data))
+      await page.locator('[name="' + key + '"]').fill(String(value));
+  };
+  const request = async (path, body) => {
+    const res = await fetch(
+      base + "api/" + path,
+      body
+        ? {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(body),
+          }
+        : {},
+    );
+    return [res.status, await res.json()];
+  };
+  const creds = { email: "admin@example.com", password: "Test account 208" };
+  await request("register", { ...creds, name: "Demo Owner" });
+  const address = {
+    name: "Demo Buyer",
+    email: "demo@example.com",
+    address: "Sample Street 123",
+    city: "Mumbai",
+    state: "Maharashtra",
+    pin: "400001",
+    phone: "9876543210",
+  };
+  await request("contact", {
+    ...address,
+    message: "Please help me with my order",
+  });
+  await route("overview");
+  await fill(creds);
+  await click("Sign in");
+  await p.getByText(/needs manager access/).waitFor();
+  for (const path of ["config", "status", "message"])
+    assert.equal((await request("manage/" + path, {}))[0], 403);
+  await click("Sign out");
+  await p.waitForSelector("[name=password]");
+  execFileSync(process.execPath, ["manage.js", "grant", creds.email], { env });
+  await fill(creds);
+  await click("Sign in");
+  await click("Add sticker");
+  const panel = p.locator("dialog");
+  await p.locator("input[type=file]").setInputFiles("public/stickers/koi.webp");
+  await fill({
+    name: "Night garden",
+    description: "Illustration for test",
+    5: 60,
+    7: 100,
+    10: 125,
+  });
+  await click("Nature");
+  await click("Save sticker");
+  await panel.waitFor({ state: "hidden" });
+  await route("coupons");
+  await click("New coupon");
+  await fill({ code: "NIGHT20", amount: 20, minimum: 50 });
+  await click("Save coupon");
+  await p.getByText("NIGHT20", { exact: true }).waitFor();
+  await route("shipping");
+  await fill({ fee: 33, threshold: 350, minDays: 2, maxDays: 4 });
+  await p.locator("[name=promo]").selectOption("NIGHT20");
+  await click("Save settings");
+  await p.getByText("Store settings saved").waitFor();
+  const shop = await browser.newPage({ viewport: { width: 390, height: 878 } });
+  shop.on("pageerror", (e) => errors.push(e.message));
+  shop.setDefaultTimeout(6500);
+  await shop.goto(base);
+  await shop.getByText("NIGHT20", { exact: true }).first().waitFor();
+  await shop.locator(".announcement button").click();
+  await click("Add Night garden to cart", shop);
+  await click("Shopping bag", shop);
+  await shop.getByText("Proceed to Checkout").click();
+  await fill(address, shop);
+  assert.match(await shop.locator(".bill").innerText(), /₹113/);
+  await click("Place Order", shop);
+  await shop.waitForSelector(".order");
+  const id = await shop.locator(".order .row b").first().innerText();
+  console.log("Manager gate, upload, coupon, rates and checkout passed");
+  await route("orders");
+  await p.reload();
+  await p.locator("td button").first().click();
+  await fill({ carrier: "Demo Courier", tracking: "TRACK700" });
+  await click("Save tracking");
+  await p.getByText(/Demo Courier · TRACK700/).waitFor();
+  await p.locator("textarea").fill("Private test note");
+  await click("Save notes");
+  await p.getByText("Order updated").waitFor();
+  await p.waitForTimeout(300);
+  for (const stage of ["Packing", "Shipped", "Delivered"]) {
+    await click("Mark " + stage);
+    await panel
+      .locator(".tag")
+      .getByText(stage, { exact: true })
+      .waitFor({ timeout: 1500 })
+      .catch(async () =>
+        assert.equal(await panel.locator(".tag").innerText(), stage),
+      );
+  }
+  await click("Record cash collected");
+  await fill({ amount: 12 });
+  await click("Record refund");
+  await p.getByText(/Net collected · ₹101/).waitFor();
+  await click("Close");
+  const tracking = (await request("track", { id, email: address.email }))[1];
+  assert.equal(tracking.status, "Delivered");
+  assert.equal(tracking.tracking, "TRACK700");
+  assert(!JSON.stringify(tracking).includes("Private test note"));
+  const download = p.waitForEvent("download");
+  await click("Export CSV");
+  assert.match((await download).suggestedFilename(), /orders/);
+  await route("reports");
+  await p.getByText("₹101", { exact: true }).first().waitFor();
+  console.log(
+    "Fulfilment, tracking, notes, payments, refund, summary and export passed",
+  );
+  await p.setViewportSize({ width: 390, height: 855 });
+  await route("stickers");
+  await p.getByText("Night garden").click();
+  await fill({ 7: 250, name: "New name" });
+  await click("Save sticker");
+  await p.getByText("New name").click();
+  await click("Delete");
+  await panel.waitFor({ state: "hidden" });
+  await shop.reload();
+  await shop.getByText("₹113", { exact: true }).first().waitFor();
+  assert.equal(
+    await shop.getByText("Night garden", { exact: true }).count(),
+    1,
+  );
+  await shop.goto(base + "#/");
+  await shop.waitForSelector(".store");
+  assert.equal(await shop.getByText("New name").count(), 0);
+  await p.getByLabel("Availability").selectOption("Deleted");
+  await p.getByText("New name").click();
+  await p.locator("select[name=state]").selectOption("Live");
+  await click("Restore sticker");
+  await panel.waitFor({ state: "hidden" });
+  await route("inbox");
+  await click("Mark resolved");
+  await click("Resolved");
+  await click("Reopen");
+  await route("customers");
+  await p.locator(".customer").first().click();
+  await panel.locator("td").first().waitFor();
+  assert.deepEqual(errors, []);
+  console.log(
+    "Mobile edit, delete, restoration, historical receipt, inbox and customer history passed",
+  );
+} finally {
+  await browser.close();
+  server.kill();
+}

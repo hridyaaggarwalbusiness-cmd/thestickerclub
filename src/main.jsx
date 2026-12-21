@@ -43,12 +43,29 @@ import {
   categories,
   collections,
   products,
+  settings,
+  available,
+  originalItem,
   find,
   sizes,
   price,
   totals,
 } from "./catalog";
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
+import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
+const adminLink = hosted
+  ? "https://stickkerclub-admin.web.app/"
+  : "/admin.html";
+function useOffer() {
+  const { savedCode: code, setCode } = useStore();
+  const c = available(code) || available(settings.promo);
+  return {
+    c,
+    code: available(code) ? code : "",
+    apply: () => setCode(available(code) ? "" : c.code),
+    amount: c?.kind === "flat" ? money(c.amount) : c?.amount + "%",
+  };
+}
 const ctx = createContext();
 const useStore = () => useContext(ctx);
 const money = (n) => "₹" + n.toLocaleString("en-IN");
@@ -69,44 +86,6 @@ function useSaved(key, initial) {
   return [value, set];
 }
 
-const hosted = import.meta.env.MODE === "firebase";
-const cloud = () => import("./firebase");
-function useSubscription(start, dependencies) {
-  useEffect(() => {
-    if (!hosted || !start) return;
-    let active = true,
-      release;
-    cloud()
-      .then((service) => start(service))
-      .then((stop) => {
-        if (!active) stop?.();
-        else release = stop;
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-      release?.();
-    };
-  }, dependencies);
-}
-async function api(endpoint, body) {
-  if (hosted) return (await cloud()).firebaseApi(endpoint, body);
-
-  const res = await fetch(
-    "/api/" + endpoint,
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : {},
-  );
-  const data = await res.json();
-  if (!res.ok)
-    throw Error(data.error || "Something went wrong. Please try again.");
-  return data;
-}
 function Icon({ icon: Icon, label, children, ...props }) {
   return (
     <button
@@ -122,32 +101,36 @@ function Icon({ icon: Icon, label, children, ...props }) {
   );
 }
 function Announcement() {
-  const { code, setCode } = useStore();
+  const { c, code, apply, amount } = useOffer();
   return (
     <div className="announcement">
       <div className="wrap">
         <span>
           <Truck size={16} />
-          Free shipping on orders ₹499+
+          {!settings.fee || !settings.threshold
+            ? "Free shipping across India"
+            : "Free shipping on orders " + money(settings.threshold) + "+"}
         </span>
         <a href="#/track">Track Order</a>
-        <button
-          onClick={() => setCode(code ? "" : "STICK15")}
-          aria-pressed={!!code}
-          title={code ? "Remove discount" : "Apply discount at checkout"}
-        >
-          {code ? (
-            <>
-              <Check size={16} />
-              15% off applied · Undo
-            </>
-          ) : (
-            <>
-              Get 15% off with <b>STICK15</b>
-              <TicketPercent size={16} />
-            </>
-          )}
-        </button>
+        {c && (
+          <button
+            onClick={apply}
+            aria-pressed={!!code}
+            title={code ? "Remove discount" : "Apply discount at checkout"}
+          >
+            {code ? (
+              <>
+                <Check size={16} />
+                {amount} off applied · Undo
+              </>
+            ) : (
+              <>
+                Get {amount} off with <b>{c.code}</b>
+                <TicketPercent size={16} />
+              </>
+            )}
+          </button>
+        )}
       </div>
     </div>
   );
@@ -314,7 +297,7 @@ const displayOrder = [
   "gt",
   "tree",
 ];
-const featured = [
+const featured = () => [
   ...displayOrder.map(find).filter(Boolean),
   ...products.filter((p) => !displayOrder.includes(p.id)),
 ];
@@ -340,7 +323,7 @@ function Card({ p }) {
           aria-label={"Preview " + p.name}
           onClick={show}
         >
-          <img
+          <Artwork
             loading="lazy"
             decoding="async"
             src={p.img}
@@ -348,7 +331,7 @@ function Card({ p }) {
           />
         </button>
         {p.tags.includes("Bestsellers") &&
-          ["cat", "astro", "moth"].includes(p.id) && (
+          (p.revision || ["cat", "astro", "moth"].includes(p.id)) && (
             <span className="bestseller">Bestseller</span>
           )}
         <Favorite id={p.id} />
@@ -411,22 +394,20 @@ function Card({ p }) {
 }
 
 function ClubOffer() {
-  const { code, setCode } = useStore();
+  const { c, code, apply, amount } = useOffer();
+  if (!c) return null;
   return (
     <aside className="clubOffer">
-      <img src="/club-box.webp" alt="" loading="lazy" />
+      <Artwork src="/club-box.webp" alt="" loading="lazy" />
       <div>
         <h3>
-          Get <em>15% off</em>
+          Get <em>{amount} off</em>
         </h3>
         <p>
-          Save on your order with code <b>STICK15</b>
+          Save on your order with code <b>{c.code}</b>
+          {c.minimum > 0 && " on " + money(c.minimum) + "+"}
         </p>
-        <button
-          className="btn gold"
-          aria-pressed={!!code}
-          onClick={() => setCode(code ? "" : "STICK15")}
-        >
+        <button className="btn gold" aria-pressed={!!code} onClick={apply}>
           {code ? (
             <>
               <Check />
@@ -494,7 +475,7 @@ function Home() {
     sortBy("Featured");
     browse("");
   }
-  const items = featured.filter(
+  const items = featured().filter(
     (p) =>
       (!tag || p.tags.includes(tag)) &&
       (!saved || wish.includes(p.id)) &&
@@ -556,7 +537,7 @@ function Home() {
           </button>
           <div className="titleGroup">
             <h2 id="store-title">
-              <img width="23" height="19" src="/mark.svg" alt="" />
+              <Artwork width="23" height="19" src="/mark.svg" alt="" />
               {q
                 ? "Search results"
                 : tag || (saved ? "Wishlist" : "All Stickers")}
@@ -700,6 +681,15 @@ const mockups = [
   ["Laptop", "/desk.webp"],
   ["Bottle", "/flask.webp"],
 ];
+function shippingCopy() {
+  return !settings.fee || !settings.threshold
+    ? "Shipping is free."
+    : "Shipping costs " +
+        money(settings.fee) +
+        " and is free from " +
+        money(settings.threshold) +
+        " before discounts.";
+}
 function Gallery({ p, size }) {
   const [view, setView] = useState(0),
     [zoomed, zoom] = useState(false);
@@ -717,8 +707,8 @@ function Gallery({ p, size }) {
               zoom(false);
             }}
           >
-            <img src={file || p.img} alt="" />
-            {file && <img src={p.img} className="miniDecal" alt="" />}
+            <Artwork src={file || p.img} alt="" />
+            {file && <Artwork src={p.img} className="miniDecal" alt="" />}
           </button>
         ))}
       </div>
@@ -731,9 +721,9 @@ function Gallery({ p, size }) {
         >
           <span className={"mockup scene" + view} style={{ "--size": size }}>
             {view > 0 && (
-              <img className="surface" src={mockups[view][1]} alt="" />
+              <Artwork className="surface" src={mockups[view][1]} alt="" />
             )}
-            <img className="decal" src={p.img} alt={p.name} />
+            <Artwork className="decal" src={p.img} alt={p.name} />
           </span>
           {view > 0 && <small>Placement preview</small>}
           {zoomed ? <ZoomOut /> : <ZoomIn />}
@@ -743,7 +733,12 @@ function Gallery({ p, size }) {
         <Truck aria-hidden="true" />
         <div>
           <b>Delivery across India</b>
-          <small>5–8 business days · Free on ₹499+</small>
+          <small>
+            {settings.days} business days ·{" "}
+            {settings.fee && settings.threshold
+              ? "Free on " + money(settings.threshold) + "+"
+              : "Free shipping"}
+          </small>
         </div>
       </div>
     </div>
@@ -820,7 +815,7 @@ function Details({ p, popup = false, startSize = 7 }) {
             </details>
             <details>
               <summary>Shipping & returns</summary>Standard delivery across
-              India in 5–8 business days. Shipping is ₹49 or free from ₹499.{" "}
+              India in {settings.days} business days. {shippingCopy()}{" "}
               <a href="#/help">Read our return policy</a>.
             </details>
           </div>
@@ -830,7 +825,7 @@ function Details({ p, popup = false, startSize = 7 }) {
         <section className="wrap related">
           <h2>You may also like</h2>
           <Grid
-            items={featured
+            items={featured()
               .filter(
                 (x) => x.id !== p.id && x.tags.includes(p.tags.split(" ")[0]),
               )
@@ -850,32 +845,36 @@ function Lines({ items, edit = false }) {
         .filter((it) => it.qty),
     );
   }
-  return items.map(({ id, size, qty, unit }, i) => (
-    <div className="line" key={id + size}>
-      <a href={product(id)}>
-        <img src={find(id).img} alt="" />
-      </a>
-      <div className="grow">
-        <a href={product(id)}>
-          <b>{find(id).name}</b>
+  return items.map((item, i) => {
+    const { id, size, qty, unit } = item;
+    const p = unit ? originalItem(item) : find(id);
+    return (
+      <div className="line" key={id + size}>
+        <a href={find(id) ? product(id) : undefined}>
+          <Artwork src={p.img} alt="" />
         </a>
-        <small>
-          {size} cm{!edit && " × " + qty}
-        </small>
-        {edit && <Qty qty={qty} set={(q) => update(i, q)} />}
+        <div className="grow">
+          <a href={find(id) ? product(id) : undefined}>
+            <b>{p.name}</b>
+          </a>
+          <small>
+            {size} cm{!edit && " × " + qty}
+          </small>
+          {edit && <Qty qty={qty} set={(q) => update(i, q)} />}
+        </div>
+        <div className="right">
+          <b>{money((unit ?? price(id, size)) * qty)}</b>
+          {edit && (
+            <Icon
+              icon={Trash2}
+              label={"Remove " + p.name}
+              onClick={() => update(i, 0)}
+            />
+          )}
+        </div>
       </div>
-      <div className="right">
-        <b>{money((unit ?? price(id, size)) * qty)}</b>
-        {edit && (
-          <Icon
-            icon={Trash2}
-            label={"Remove " + find(id).name}
-            onClick={() => update(i, 0)}
-          />
-        )}
-      </div>
-    </div>
-  ));
+    );
+  });
 }
 function Amounts({ bill: { subtotal, discount, total, shipping } }) {
   return (
@@ -898,7 +897,7 @@ function Amounts({ bill: { subtotal, discount, total, shipping } }) {
   );
 }
 function Cart() {
-  const { cart, code } = useStore();
+  const { cart, code, savedCode } = useStore();
   if (!cart.length)
     return (
       <Empty
@@ -912,15 +911,20 @@ function Cart() {
       <div className="ship">
         <Truck size={20} />
         {bill.shipping
-          ? "Add " + money(499 - bill.subtotal) + " for free shipping"
+          ? "Add " +
+            money(settings.threshold - bill.subtotal) +
+            " for free shipping"
           : "You’ve unlocked free shipping!"}
       </div>
       <progress
         className="deliveryProgress"
         aria-label="Free delivery progress"
-        max="499"
-        value={Math.min(bill.subtotal, 499)}
+        max={settings.threshold || 1}
+        value={bill.shipping ? bill.subtotal : settings.threshold || 1}
       />
+      {savedCode && !code && (
+        <small>Coupon not applied. Check its minimum or expiry.</small>
+      )}
       <Lines items={cart} edit />
       <div className="cartEnd">
         <Amounts bill={bill} />
@@ -983,15 +987,15 @@ function Field({ field: [name, label, type, autocomplete], value }) {
 }
 const dataOf = (e) => Object.fromEntries(new FormData(e.currentTarget));
 function Checkout() {
-  const { cart, user, code, setCode, online, complete } = useStore(),
+  const { cart, user, code, savedCode, setCode, online, complete } = useStore(),
     [promo, setPromo] = useState(code),
     [msg, message] = useState(""),
     [busy, setBusy] = useState(false),
     [error, err] = useState("");
   useEffect(() => {
-    setPromo(code);
+    setPromo(savedCode);
     message("");
-  }, [code]);
+  }, [code, savedCode]);
   const [key] = useState(
     () =>
       crypto.randomUUID?.() ||
@@ -1018,6 +1022,7 @@ function Checkout() {
         address,
         method,
         items: cart,
+        expected: bill.total,
         code,
         key,
       });
@@ -1037,8 +1042,8 @@ function Checkout() {
       totals(cart, c);
       setCode(c);
       message("");
-    } catch {
-      message("Invalid promo code.");
+    } catch (e) {
+      message(e.message);
     }
   }
   return (
@@ -1057,7 +1062,7 @@ function Checkout() {
               <Field key={f[0]} field={f} value={user?.[f[0]]} />
             ))}
           </div>
-          <small>Delivery within India in 5–8 business days.</small>
+          <small>Delivery within India in {settings.days} business days.</small>
           <h3>Payment method</h3>
           <label className="payment">
             <input type="radio" defaultChecked value="cod" name="method" />
@@ -1096,6 +1101,14 @@ function Checkout() {
               {code ? "Remove" : "Apply"}
             </button>
           </div>
+          {savedCode && !code && (
+            <small>
+              Coupon {savedCode} is not applied. Check the minimum or expiry.{" "}
+              <button type="button" onClick={() => setCode("")}>
+                Remove
+              </button>
+            </small>
+          )}
           {msg && <p className="error">{msg}</p>}
           <Amounts bill={bill} />
           {error && <p className="error">{error}</p>}
@@ -1155,6 +1168,11 @@ function Order({ order, success = false }) {
         {new Date(item.created).toLocaleDateString("en-IN")} ·{" "}
         {item.method === "cod" ? "Cash on delivery" : "Paid online"}
       </small>
+      {item.carrier && (
+        <p>
+          Shipment · {item.carrier} · {item.tracking}
+        </p>
+      )}
       <Lines items={item.items} />
       <Amounts bill={item.bill} />
       {item.status === "Confirmed" && item.method === "cod" && (
@@ -1232,7 +1250,7 @@ function Account() {
             My orders <Package />
           </a>
           {user.manager && (
-            <a className="btn gold full" href="#/manage">
+            <a className="btn gold full" href={adminLink}>
               Store management
             </a>
           )}
@@ -1401,7 +1419,7 @@ function Information({ page }) {
           </a>
         </div>
         <div className="productArt">
-          <img src={find("koi").img} alt="Golden Koi" />
+          <Artwork src="/stickers/koi.webp" alt="Golden Koi" />
         </div>
       </div>
     );
@@ -1410,9 +1428,9 @@ function Information({ page }) {
       <h1>Help & policies</h1>
       <h3>Shipping</h3>
       <p>
-        We deliver within India in 5–8 business days. Shipping is free for
-        orders of ₹499 or more before discounts and ₹49 otherwise. Use your
-        order number and checkout email to <a href="#/track">track an order</a>.
+        We deliver within India in {settings.days} business days.{" "}
+        {shippingCopy()} Use your order number and checkout email to{" "}
+        <a href="#/track">track an order</a>.
       </p>
       <h3>Returns & cancellations</h3>
       <p>
@@ -1507,7 +1525,9 @@ function Drawer() {
             />
           )
         ) : panel === "Quick look" ? (
-          <Details p={find(selection.id)} startSize={selection.size} popup />
+          find(selection.id) && (
+            <Details p={find(selection.id)} startSize={selection.size} popup />
+          )
         ) : (
           <Account />
         )}
@@ -1516,126 +1536,11 @@ function Drawer() {
   );
 }
 function Management() {
-  const { user, open } = useStore();
-  const [data, setData] = useState(null),
-    [error, err] = useState(""),
-    [messages, setTab] = useState(false),
-    [q, search] = useState("");
-  async function load() {
-    try {
-      setData(await api("manage"));
-      err("");
-    } catch (ex) {
-      err(ex.message);
-    }
-  }
-  useSubscription(
-    user?.manager
-      ? (service) => service.subscribe("manage", {}, setData, err)
-      : null,
-    [user],
-  );
-  useEffect(() => {
-    if (!hosted && user?.manager) load();
-  }, [user]);
-  async function advance(id, status, key) {
-    try {
-      await api("manage/status", { id, status, key });
-      await load();
-    } catch (ex) {
-      err(ex.message);
-    }
-  }
-  if (!user?.manager)
-    return (
-      <div className="wrap page narrow">
-        <h2>Store management</h2>
-        {user ? (
-          <p>This account does not have manager access.</p>
-        ) : (
-          <button className="btn dark full" onClick={() => open("Account")}>
-            Sign in
-          </button>
-        )}
-      </div>
-    );
-  const entries = (messages ? data?.messages : data?.orders)?.filter((item) =>
-    JSON.stringify(item).toLowerCase().includes(q.trim().toLowerCase()),
-  );
   return (
-    <div className="page wrap narrow">
-      <h1>Store management</h1>
-      <div className="chips">
-        {["Orders", "Messages"].map((text, i) => (
-          <button
-            key={text}
-            className={messages === !!i ? "selected" : ""}
-            onClick={() => {
-              setTab(!!i);
-              search("");
-            }}
-          >
-            {text}
-          </button>
-        ))}
-        <button onClick={load}>Refresh</button>
-      </div>
-      <div className="full">
-        <input
-          type="search"
-          placeholder="Search records…"
-          value={q}
-          onChange={(e) => search(e.target.value)}
-        />
-      </div>
-      {error && <p className="error">{error}</p>}
-      {!entries?.length && <p>No matching records.</p>}
-      {entries?.map((o) => {
-        if (messages)
-          return (
-            <div key={o.key || o.id} className="box order">
-              <h3>{o.name}</h3>
-              <small>{new Date(o.created).toLocaleString("en-IN")}</small>
-              <a href={"mailto:" + encodeURIComponent(o.email)}>{o.email}</a>
-              <p>{o.message}</p>
-            </div>
-          );
-        const s = o.shipping,
-          status = {
-            Confirmed: "Packing",
-            Packing: "Shipped",
-            Shipped: "Delivered",
-          }[o.status];
-        return (
-          <div key={o.key || o.id} className="box order">
-            <div className="row">
-              <b>{o.id}</b>
-              <span className="badge">{o.status}</span>
-            </div>
-            <small>
-              {new Date(o.created).toLocaleString("en-IN")} ·{" "}
-              {o.method === "cod" ? "Cash on delivery" : "Paid online"}
-            </small>
-            <p>
-              <b>{s.name}</b>
-              <br />
-              {s.email} · {s.phone}
-              <br />
-              {s.address}, {s.city}, {s.state} – {s.pin}
-            </p>
-            <Lines items={o.items} />
-            <Amounts bill={o.bill} />
-            {status && (
-              <button
-                className="btn dark full"
-                onClick={() => advance(o.id, status, o.key)}
-              >
-                Mark as {status}
-              </button>
-            )}
-          </div>
-        );
-      })}
+    <div className="wrap page">
+      <a href={adminLink} className="btn gold">
+        Open admin panel <ArrowRight />
+      </a>
     </div>
   );
 }
@@ -1645,7 +1550,13 @@ function Footer() {
     <>
       <div className="perks wrap">
         {[
-          [Truck, "Free shipping", "On orders from ₹499"],
+          [
+            Truck,
+            "Free shipping",
+            settings.fee && settings.threshold
+              ? "On orders from " + money(settings.threshold)
+              : "Across India",
+          ],
           [Droplets, "Waterproof vinyl", "Ready for everyday use"],
           [ShieldCheck, "Secure checkout", "Cash on delivery available"],
           [Headphones, "Customer support", "Here to help"],
@@ -1720,13 +1631,29 @@ function Paid() {
 function App() {
   const [hash, setHash] = useState(location.hash),
     [panel, open] = useState(""),
-    [cart, setCart] = useSaved("stick-bag", []),
-    [wish, setWish] = useSaved("stick-wish", []),
+    [rawCart, setCart] = useSaved("stick-bag", []),
+    [rawWish, setWish] = useSaved("stick-wish", []),
     [receipt, save] = useSaved("stick-receipt", null),
     [user, setUser] = useState(null),
     [savedCode, setCode] = useSaved("club-coupon", ""),
     [online, setOnline] = useState(false);
-  const code = savedCode === "STICK15" ? savedCode : "";
+
+  const revision = useConfig();
+  const cart = rawCart.filter((i) => find(i.id));
+  const wish = rawWish.filter((id) => find(id));
+  const discount = available(savedCode);
+  const subtotal = cart.reduce((n, i) => n + price(i.id, i.size) * i.qty, 0);
+  const code = discount && subtotal >= discount.minimum ? savedCode : "";
+  useEffect(() => {
+    if (!revision) return;
+    if (cart.length !== rawCart.length) {
+      setCart(cart);
+      notify("Unavailable designs removed from your cart");
+    }
+    if (wish.length !== rawWish.length) setWish(wish);
+    if (selection && !find(selection.id)) open("");
+  }, [revision]);
+
   const [path, search] = hash.split("?"),
     [, page = "", raw = ""] = path.split("/");
   let slug = "";
@@ -1814,6 +1741,15 @@ function App() {
           "Premium Vinyl Stickers") + " | The Sticker Club";
   }, [hash]);
   function add(id, size = 7, qty = 1, buy = false, quick = false) {
+    if (
+      cart.length >= 100 &&
+      !cart.some((i) => i.id === id && i.size === size)
+    ) {
+      window.alert(
+        "You can order up to 100 different sticker sizes at a time.",
+      );
+      return;
+    }
     const prev = cart.find((i) => i.id === id && i.size === size);
     setCart(
       prev
@@ -1860,6 +1796,7 @@ function App() {
         add,
         complete,
         code,
+        savedCode,
         setCode,
         online,
         save,

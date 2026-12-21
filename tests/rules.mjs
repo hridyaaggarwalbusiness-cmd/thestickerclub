@@ -1,0 +1,157 @@
+// Run only against the local Firebase Realtime Database emulator.
+import { initializeApp, deleteApp } from "firebase/app";
+import {
+  getDatabase,
+  ref,
+  get,
+  set,
+  update,
+  connectDatabaseEmulator,
+  serverTimestamp,
+} from "firebase/database";
+import fs from "node:fs";
+import assert from "node:assert/strict";
+import {
+  originals,
+  terms,
+  orderLine,
+  configure,
+  totals,
+  calculate,
+} from "../src/catalog.js";
+import { changeConfig } from "../src/operations.js";
+for (const k of ["http_proxy", "HTTP_PROXY", "HTTPS_PROXY", "https_proxy"])
+  delete process.env[k];
+const ns = "demo-sticker-club",
+  port = 9003;
+const seed = async (path, body) => {
+  const r = await fetch(
+    "http://127.0.0.1:" + port + "/" + path + ".json?ns=" + ns,
+    {
+      method: "PUT",
+      headers: { Authorization: "Bearer owner" },
+      body: JSON.stringify(body),
+    },
+  );
+  if (!r.ok) throw Error(await r.text());
+};
+const apps = [];
+function session(uid) {
+  const app = initializeApp(
+    { projectId: ns, databaseURL: "https://" + ns + ".firebaseio.com" },
+    uid,
+  );
+  apps.push(app);
+  const db = getDatabase(app);
+  connectDatabaseEmulator(db, "127.0.0.1", port, {
+    mockUserToken: {
+      sub: uid,
+      email: uid + "@example.com",
+      email_verified: true,
+    },
+  });
+  return db;
+}
+const deny = (task) => assert.rejects(task, /permission.denied/i);
+try {
+  await seed(
+    ".settings/rules",
+    JSON.parse(fs.readFileSync("database.rules.json")),
+  );
+  await seed("", {
+    managers: { manager: true },
+    variants: { "cat-7": orderLine({ id: "cat", size: 7, qty: 1 }) },
+  });
+  const admin = session("manager"),
+    user = session("shopper");
+  const shipping = {
+    name: "Test User",
+    address: "Test Street",
+    state: "Delhi",
+    city: "Delhi",
+    email: "shopper@example.com",
+    phone: "9876543210",
+    pin: "110001",
+  };
+  const line = { id: "cat", size: 7, qty: 1 };
+  const order = (code = "") => ({
+    uid: "shopper",
+    shipping,
+    receipt: {
+      id: "ST-" + "A".repeat(32),
+      status: "Confirmed",
+      terms: terms(code),
+      code,
+      created: serverTimestamp(),
+      items: { "cat-7": orderLine(line) },
+    },
+  });
+  const path = "orders/" + "a".repeat(64);
+  const next = "orders/" + "b".repeat(64);
+  await set(ref(user, path), order());
+  await deny(get(ref(user, "orders")));
+  await deny(get(ref(user, "ops")));
+  await deny(set(ref(user, "shop/delivery"), { revision: 1 }));
+  await deny(set(ref(user, path + "/receipt/status"), "Delivered"));
+  await deny(set(ref(user, path + "/receipt/tracking"), "foo"));
+  await deny(update(ref(user), { [path + "/receipt/items/cat-7/unit"]: 1 }));
+  const changes = {
+    delivery: { fee: 25, threshold: 600, promo: "SAVE", days: "2-4" },
+    stickers: {
+      ...originals[0],
+      state: "Live",
+      prices: { 5: 70, 7: 125, 10: 150 },
+      price: 125,
+    },
+    discounts: {
+      code: "SAVE",
+      amount: 10,
+      kind: "flat",
+      minimum: 50,
+      enabled: true,
+      expires: 0,
+    },
+  };
+  const config = {};
+  for (const [type, value] of Object.entries(changes)) {
+    const [key, v] = changeConfig({ type, value });
+    await set(ref(admin, "shop/" + key), v);
+    await deny(set(ref(admin, "shop/" + key), v));
+  }
+  await deny(set(ref(user, next), order()));
+  configure((await get(ref(user, "shop"))).val());
+  const bad = order("SAVE");
+  bad.receipt.terms.amount = 500;
+  await deny(set(ref(user, next), bad));
+  const correct = order("SAVE");
+  await set(ref(user, next), correct);
+  assert.equal(
+    calculate(125, correct.receipt.terms).total,
+    totals([line], "SAVE").total,
+  );
+  await update(ref(user, next + "/receipt"), {
+    status: "Cancelled",
+    "history/Cancelled": serverTimestamp(),
+  });
+  await update(ref(admin), {
+    [path + "/receipt/status"]: "Packing",
+    [path + "/receipt/history/Packing"]: serverTimestamp(),
+    ["ops/" + "a".repeat(64) + "/version"]: 1,
+  });
+  await update(ref(admin, path + "/receipt"), {
+    tracking: "TRACK123",
+    carrier: "Sample",
+  });
+  assert.equal(
+    (await get(ref(user, path + "/receipt"))).val().items["cat-7"].unit,
+    89,
+  );
+  assert.equal((await get(ref(admin, "orders"))).size, 2);
+  await set(ref(admin, "art/test"), "data:image/webp;base64,AA");
+  await deny(set(ref(user, "art/test"), "data:image/webp;base64,AB"));
+  console.log(
+    "Order, discount, item, shipping, access and history rules passed.",
+  );
+} finally {
+  await Promise.all(apps.map((a) => deleteApp(a)));
+}

@@ -1,0 +1,243 @@
+import fs from "node:fs";
+const manager =
+  "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))";
+const deny = { ".validate": false };
+const valid = (expr) => ({ ".validate": expr });
+const text = (min, max) =>
+  valid(
+    "newData.isString() && newData.val().length >= " +
+      min +
+      " && newData.val().length <= " +
+      max,
+  );
+const timestamp = valid("newData.isNumber() && newData.val() == now");
+const shape = (fields) => ({
+  ".validate":
+    "newData.hasChildren(['" + Object.keys(fields).join("','") + "'])",
+  ...fields,
+  $other: deny,
+});
+const email = valid(
+  "newData.isString() && newData.val().length <= 120 && newData.val().matches(/^[^@ ]+@[^@ ]+\\.[^@ ]+$/)",
+);
+const shipping = shape({
+  name: text(2, 120),
+  email,
+  address: text(2, 240),
+  city: text(2, 120),
+  state: text(2, 120),
+  pin: valid("newData.isString() && newData.val().matches(/^[1-9][0-9]{5}$/)"),
+  phone: valid(
+    "newData.isString() && newData.val().matches(/^(\\+91 ?)?[6-9][0-9]{9}$/)",
+  ),
+});
+// The existing variant index is the fallback until the manager edits a design.
+const item = "newData.child('id').val()";
+const custom = "root.child('shop/stickers').child(" + item + ")";
+const base = "root.child('variants').child($variant)";
+const match = (path, fields) =>
+  fields
+    .map(
+      (k) =>
+        "newData.child('" +
+        k +
+        "').val() == " +
+        path +
+        ".child('" +
+        k +
+        "').val()",
+    )
+    .join(" && ");
+const equalPrices = [5, 7, 10]
+  .map(
+    (n) =>
+      "(newData.child('size').val() == " +
+      n +
+      " && $variant == " +
+      item +
+      " + '-" +
+      n +
+      "' && newData.child('unit').val() == " +
+      custom +
+      ".child('prices/" +
+      n +
+      "').val())",
+  )
+  .join(" || ");
+const variant = shape({
+  id: valid(
+    "newData.isString() && newData.val().matches(/^[a-z][a-z0-9_-]{1,48}$/)",
+  ),
+  size: valid("newData.isNumber()"),
+  unit: valid("newData.isNumber()"),
+  qty: valid(
+    "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50 && newData.val() % 1 == 0",
+  ),
+});
+variant.name = text(1, 80);
+variant.img = text(1, 100);
+variant[".validate"] +=
+  " && ((" +
+  custom +
+  ".child('state').val() == 'Live' && " +
+  match(custom, ["name", "img"]) +
+  " && (" +
+  equalPrices +
+  ")) || (!" +
+  custom +
+  ".exists() && !newData.hasChild('img') && !newData.hasChild('name') && " +
+  match(base, ["id", "size", "unit"]) +
+  "))";
+const stage =
+  "((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && (newData.val() == 'Shipped' || newData.val() == 'Cancelled')) || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))";
+const status = {
+  ".write":
+    "auth != null && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((" +
+    manager +
+    ") && " +
+    stage +
+    "))",
+  ".validate": "data.exists() || newData.val() == 'Confirmed'",
+};
+const receipt = shape({
+  id: valid("newData.isString() && newData.val().matches(/^ST-[A-F0-9]{32}$/)"),
+  items: { ".validate": "newData.hasChildren()", $variant: variant },
+  code: valid(
+    "newData.isString() && (newData.val() == '' || newData.val().matches(/^[A-Z][A-Z0-9_-]{2,24}$/))",
+  ),
+  created: timestamp,
+  status,
+});
+const delivery = "root.child('shop/delivery')";
+const code = "newData.parent().child('code').val()";
+const coupon = "root.child('shop/discounts').child(" + code + ")";
+const free =
+  "newData.child('amount').val() == 0 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent'";
+const standard =
+  "(" +
+  code +
+  " == 'STICK15' && !" +
+  coupon +
+  ".exists() && newData.child('amount').val() == 15 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent')";
+const active =
+  "(" +
+  coupon +
+  ".child('enabled').val() == true && (" +
+  coupon +
+  ".child('expires').val() == 0 || " +
+  coupon +
+  ".child('expires').val() > now) && " +
+  match(coupon, ["amount", "minimum", "kind"]) +
+  ")";
+receipt.terms = shape({
+  fee: valid("newData.isNumber()"),
+  threshold: valid("newData.isNumber()"),
+  amount: valid("newData.isNumber()"),
+  kind: text(1, 10),
+  minimum: valid("newData.isNumber()"),
+});
+receipt.terms[".validate"] +=
+  " && ((" +
+  match(delivery, ["fee", "threshold"]) +
+  ") || (!" +
+  delivery +
+  ".exists() && newData.child('fee').val() == 49 && newData.child('threshold').val() == 499)) && ((" +
+  code +
+  " == '' && " +
+  free +
+  ") || (" +
+  code +
+  " != '' && (" +
+  standard +
+  " || " +
+  active +
+  ")))";
+// Existing receipts keep their original terms. During deployment unmodified shops
+// can still accept older clients up to the first settings change.
+receipt[".validate"] +=
+  " && (data.exists() || newData.hasChild('terms') || (!root.child('shop').exists() && (newData.child('code').val() == '' || newData.child('code').val() == 'STICK15')))";
+receipt[".read"] = "auth != null";
+for (const key of ["tracking", "carrier"])
+  receipt[key] = {
+    ".write": manager + " && data.parent().exists()",
+    ".validate":
+      "(" + manager + ") && newData.isString() && newData.val().length <= 90",
+  };
+receipt.history = {
+  $step: {
+    ".write":
+      "auth != null && !data.exists() && ((" +
+      manager +
+      ") || $step == 'Cancelled')",
+    ".validate":
+      "newData.val() == now && newData.parent().parent().child('status').val() == $step && data.parent().parent().exists() && data.parent().parent().child('status').val() != $step",
+  },
+};
+const orders = {
+  ".indexOn": ["uid"],
+  ".read":
+    "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (" +
+    manager +
+    "))",
+  $key: {
+    ".write":
+      "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/)",
+    ...shape({ uid: valid("newData.val() == auth.uid"), receipt, shipping }),
+  },
+};
+const messages = {
+  ".read": manager,
+  $id: {
+    ".write":
+      "auth != null && !data.exists() && newData.exists() && $id.matches(/^[A-Za-z0-9_-]{20}$/)",
+    ...shape({
+      name: text(2, 120),
+      message: text(5, 2500),
+      email,
+      created: timestamp,
+    }),
+  },
+};
+const rules = {
+  ".read": false,
+  ".write": false,
+  ownerEmail: {
+    ".read":
+      "auth != null && auth.token.email_verified == true && auth.token.email == data.val()",
+  },
+  managers: { $uid: { ".read": "auth != null && auth.uid == $uid" } },
+  orders,
+  messages,
+};
+const revision = {
+  ".write": manager,
+  ".validate":
+    "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)",
+};
+rules.shop = {
+  ".read": true,
+  delivery: revision,
+  stickers: { $id: revision },
+  discounts: { $id: revision },
+};
+rules.art = {
+  $id: {
+    ".read": true,
+    ".write": manager + " && !data.exists()",
+    ".validate":
+      "newData.isString() && newData.val().length <= 256000 && newData.val().beginsWith('data:image/webp;base64,')",
+  },
+};
+rules.resolved = { ".read": manager, ".write": manager };
+rules.ops = {
+  ".read": manager,
+  $key: {
+    ".write": manager + " && root.child('orders').child($key).exists()",
+    ".validate":
+      "(!data.exists() && newData.child('version').val() == 1) || newData.child('version').val() == data.child('version').val()+1",
+  },
+};
+fs.writeFileSync(
+  "database.rules.json",
+  JSON.stringify({ rules }, null, 2) + "\n",
+);

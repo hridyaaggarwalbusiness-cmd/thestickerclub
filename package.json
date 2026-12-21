@@ -9,8 +9,10 @@
     "test": "node --test tests/*.test.js",
     "manage": "node manage.js",
     "check": "npm test && npm run build",
-    "build:firebase": "vite build --mode firebase",
-    "test:storefront": "node tests/storefront.mjs"
+    "build:firebase": "vite build --mode firebase && node scripts/hosting.mjs",
+    "test:storefront": "node tests/storefront.mjs",
+    "test:admin": "node tests/admin.mjs",
+    "test:rules": "node tests/rules.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

@@ -1,0 +1,1983 @@
+import React, {
+  useState,
+  useEffect,
+  useRef,
+  createContext,
+  useContext,
+} from "react";
+import { createRoot } from "react-dom/client";
+import {
+  LayoutDashboard,
+  Package,
+  Sticker,
+  Users,
+  TicketPercent,
+  Truck,
+  ChartNoAxesCombined,
+  Mail,
+  ExternalLink,
+  LogOut,
+  Menu,
+  X,
+  Search,
+  ArrowRight,
+  Plus,
+  Download,
+  Printer,
+  ChevronRight,
+  ChevronLeft,
+  CalendarDays,
+  IndianRupee,
+  Wallet,
+  ShoppingBag,
+  Clock,
+  Inbox,
+  Check,
+  ChevronDown,
+  Upload,
+  Trash2,
+  Pencil,
+  PackageCheck,
+  LockKeyhole,
+  Eye,
+  EyeOff,
+  CheckCircle2,
+  Store,
+} from "lucide-react";
+import "@fontsource-variable/dm-sans";
+import "@fontsource-variable/fraunces/full.css";
+import { Artwork, hosted, api, useSubscription, useConfig } from "./bridge";
+import {
+  catalog,
+  categories,
+  collections,
+  settings,
+  coupons,
+  available,
+  originalItem,
+  sizes,
+  configure,
+} from "./catalog";
+import {
+  dateKey,
+  summary,
+  paid,
+  collected,
+  stages,
+  transitions,
+} from "./operations";
+import "./admin.css";
+const storeURL = hosted ? "https://stickkerclub.web.app/" : "/";
+const cash = (n) => "₹" + Number(n).toLocaleString("en-IN");
+const when = (x, time = false) =>
+  new Date(x).toLocaleString("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+    ...(time ? { hour: "numeric", minute: "2-digit" } : {}),
+  });
+const info = (e) => Object.fromEntries(new FormData(e.currentTarget));
+const initials = (name) =>
+  name
+    ?.trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((w) => w[0])
+    .join("")
+    .toUpperCase();
+const keyOf = (o) => o.key || o.id;
+const match = (q, ...values) =>
+  values.join(" ").toLowerCase().includes(q.toLowerCase().trim());
+function csv(name, rows) {
+  const quote = (v) => {
+    let x = String(v ?? "");
+    if (/^[\s]*[=+@-]/.test(x)) x = "'" + x;
+    return '"' + x.replaceAll('"', '""') + '"';
+  };
+  const file = new Blob(
+    ["\ufeff" + rows.map((r) => r.map(quote).join(",")).join("\r\n")],
+    { type: "text/csv;charset=utf-8" },
+  );
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(file);
+  a.download = "club-" + name + "-" + dateKey(Date.now()) + ".csv";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+function exportOrders(rows) {
+  csv("orders", [
+    [
+      "Order",
+      "Created IST",
+      "Customer",
+      "Email",
+      "Phone",
+      "City",
+      "State",
+      "Status",
+      "Items",
+      "Subtotal",
+      "Coupon",
+      "Discount",
+      "Shipping",
+      "Total",
+      "Method",
+      "Collected",
+      "Refunded",
+      "Net receipts",
+      "Courier",
+      "Tracking",
+    ],
+    ...rows.map((o) => [
+      o.id,
+      when(o.created, true),
+      o.shipping.name,
+      o.email,
+      o.shipping.phone,
+      o.shipping.city,
+      o.shipping.state,
+      o.status,
+      o.items
+        .map((i) => originalItem(i).name + " " + i.size + " cm × " + i.qty)
+        .join(", "),
+      o.bill.subtotal,
+      o.code,
+      o.bill.discount,
+      o.bill.shipping,
+      o.bill.total,
+      o.method,
+      paid(o) ? o.bill.total : 0,
+      o.refunded || 0,
+      collected(o),
+      o.carrier,
+      o.tracking,
+    ]),
+  ]);
+}
+const C = createContext();
+const useAdmin = () => useContext(C);
+const pages = {
+  Overview: LayoutDashboard,
+  Orders: Package,
+  Stickers: Sticker,
+  Customers: Users,
+  Coupons: TicketPercent,
+  Shipping: Truck,
+  Reports: ChartNoAxesCombined,
+  Inbox: Mail,
+};
+const route = () =>
+  Object.keys(pages).find((p) => p.toLowerCase() === location.hash.slice(2)) ||
+  "Overview";
+const go = (name) => (location.hash = "/" + name.toLowerCase());
+function Logo() {
+  return (
+    <a className="brand" href="#/overview">
+      <img src="/mark.svg" alt="" />
+      <span>
+        <small>The</small>Sticker Club
+      </span>
+    </a>
+  );
+}
+function Tag({ value }) {
+  return (
+    <span className={"tag " + value.toLowerCase().replaceAll(" ", "")}>
+      {value}
+    </span>
+  );
+}
+function Icon({ icon: I, label, ...rest }) {
+  return (
+    <button
+      className="icon"
+      type="button"
+      title={label}
+      aria-label={label}
+      {...rest}
+    >
+      <I />
+    </button>
+  );
+}
+function Find({ q, set, placeholder }) {
+  return (
+    <label className="find">
+      <Search />
+      <input
+        type="search"
+        value={q}
+        onChange={(e) => set(e.target.value)}
+        placeholder={placeholder}
+        aria-label={placeholder}
+      />
+    </label>
+  );
+}
+function Empty({ children }) {
+  return (
+    <div className="blank">
+      <Inbox />
+      {children}
+    </div>
+  );
+}
+function Field({ title, ...props }) {
+  return (
+    <label className="field">
+      {title}
+      <input required {...props} />
+    </label>
+  );
+}
+function Modal({ title, children }) {
+  const { close } = useAdmin(),
+    ref = useRef();
+  useEffect(() => {
+    const el = ref.current;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      className="panel"
+      aria-label={title}
+      onCancel={close}
+      onClick={(e) => {
+        if (e.target === ref.current) close();
+      }}
+      ref={ref}
+    >
+      <section>
+        <div className="panelHead">
+          <h2>{title}</h2>
+          <Icon icon={X} label="Close" onClick={close} />
+        </div>
+        {children}
+      </section>
+    </dialog>
+  );
+}
+function Gate({ user, setUser }) {
+  const [msg, say] = useState(""),
+    [busy, wait] = useState(false),
+    [create, toggle] = useState(false),
+    [visible, show] = useState(false);
+  async function login(e, action) {
+    e.preventDefault();
+    const form = e.currentTarget.form || e.currentTarget;
+    wait(true);
+    say("");
+    try {
+      const result = await api(
+        action,
+        form instanceof HTMLFormElement
+          ? Object.fromEntries(new FormData(form))
+          : {},
+      );
+      if (action === "reset") say("Check your email for a reset link.");
+      else if (action === "verify")
+        say("Check your inbox, verify your email and sign in again.");
+      else setUser(result.user);
+    } catch (e) {
+      say(e.message);
+    } finally {
+      wait(false);
+    }
+  }
+  return (
+    <div className="gate">
+      <section>
+        <Logo />
+        <div className="gateBody">
+          <img src="/stickers/cat.webp" alt="" />
+          <h1>Store admin</h1>
+          {user === undefined ? (
+            <p>Checking your access…</p>
+          ) : user ? (
+            <>
+              <p>
+                <b>{user.email}</b>
+              </p>
+              <p>
+                This account needs manager access. Only the verified store owner
+                and approved managers can open the dashboard.
+              </p>
+              {hosted && !user.verified && (
+                <button className="gold" onClick={(e) => login(e, "verify")}>
+                  Verify email
+                </button>
+              )}
+              <button onClick={(e) => login(e, "logout")}>Sign out</button>
+            </>
+          ) : (
+            <form onSubmit={(e) => login(e, create ? "register" : "login")}>
+              {create && <Field title="Full name" name="name" minLength={2} />}
+              <Field
+                title="Email address"
+                name="email"
+                type="email"
+                autoComplete="email"
+              />
+              <div className="password">
+                <Field
+                  title="Password"
+                  name="password"
+                  type={visible ? "text" : "password"}
+                  minLength={8}
+                  autoComplete={create ? "new-password" : "current-password"}
+                />
+                <Icon
+                  icon={visible ? EyeOff : Eye}
+                  label="Toggle password"
+                  onClick={() => show(!visible)}
+                />
+              </div>
+              <button className="gold" disabled={busy}>
+                <LockKeyhole />
+                {create ? "Register account" : "Sign in"}
+              </button>
+              {hosted && !create && (
+                <button
+                  type="button"
+                  className="link"
+                  onClick={(e) => login(e, "reset")}
+                >
+                  Forgot password?
+                </button>
+              )}
+              <button
+                className="link"
+                type="button"
+                onClick={() => {
+                  toggle(!create);
+                  say("");
+                }}
+              >
+                {create ? "Back to sign in" : "First time here? Register"}
+              </button>
+              {create && (
+                <p>
+                  Registration alone gives no admin access. The owner must
+                  verify the project owner email.
+                </p>
+              )}
+            </form>
+          )}
+          {msg && <p role="alert">{msg}</p>}
+          <a href={storeURL}>
+            <Store /> Visit storefront
+          </a>
+        </div>
+      </section>
+    </div>
+  );
+}
+function App() {
+  const [user, set] = useState(undefined);
+  useSubscription((s) => s.watchSession(set), []);
+  useEffect(() => {
+    if (!hosted)
+      api("me")
+        .then((x) => set(x.user))
+        .catch(() => set(null));
+    const t = setTimeout(() => set((v) => (v === undefined ? null : v)), 10000);
+    return () => clearTimeout(t);
+  }, []);
+  return user?.manager ? (
+    <Admin user={user} logout={() => api("logout", {}).then(() => set(null))} />
+  ) : (
+    <Gate user={user} setUser={set} />
+  );
+}
+function Admin({ user, logout }) {
+  const revision = useConfig(),
+    [page, change] = useState(route),
+    [menu, expand] = useState(false),
+    [modal, open] = useState(null),
+    [data, set] = useState(null),
+    [error, fail] = useState(""),
+    [notice, say] = useState(""),
+    [busy, wait] = useState(false),
+    [query, search] = useState(""),
+    [preset, filter] = useState("All statuses"),
+    previous = useRef(null);
+  const [connected, online] = useState(!hosted);
+  useSubscription((s) => s.connection(online), []);
+  function accept(d) {
+    if (
+      previous.current &&
+      d.orders[0] &&
+      previous.current !== keyOf(d.orders[0])
+    )
+      say("New order from " + d.orders[0].shipping.name);
+    previous.current = d.orders[0] ? keyOf(d.orders[0]) : "empty";
+    set(d);
+    fail("");
+  }
+  useSubscription(
+    (s) =>
+      s.subscribe("manage", {}, accept, (e) => {
+        fail(e);
+        set(null);
+      }),
+    [],
+  );
+  const reload = () =>
+    api("manage")
+      .then(accept)
+      .catch((e) => {
+        fail(e.message);
+        set(null);
+      });
+  useEffect(() => {
+    if (!hosted) {
+      reload();
+      const timer = setInterval(reload, 12000);
+      return () => clearInterval(timer);
+    }
+  }, []);
+  useEffect(() => {
+    const update = () => {
+      change(route());
+      expand(false);
+      open(null);
+      search("");
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", update);
+    return () => window.removeEventListener("hashchange", update);
+  }, []);
+  useEffect(() => {
+    if (notice) {
+      const t = setTimeout(() => say(""), 4000);
+      return () => clearTimeout(t);
+    }
+  }, [notice]);
+  useEffect(() => {
+    document.title = page + " · The Sticker Club Admin";
+  }, [page]);
+  const orders = data?.orders || [],
+    messages = data?.messages || [],
+    pending = orders.filter((o) => o.status === "Confirmed").length,
+    unread = messages.filter((m) => !m.closed).length;
+  const close = () => open(null);
+  async function save(path, body, message = "Saved", dismiss = true) {
+    if (busy) return;
+    if (!connected) {
+      window.alert("Reconnect to save your changes.");
+      return false;
+    }
+    wait(true);
+    try {
+      const out = await api("manage/" + path, body);
+      if (path === "config") {
+        configure(out);
+        window.dispatchEvent(new Event("config-saved"));
+      }
+      if (!hosted) await reload();
+      if (dismiss) close();
+      say(message);
+      return true;
+    } catch (e) {
+      window.alert(e.message);
+      return false;
+    } finally {
+      wait(false);
+    }
+  }
+  const order = (o) => open({ type: "order", key: keyOf(o) });
+  const selected = orders.find((o) => keyOf(o) === modal?.key);
+  return (
+    <C.Provider
+      value={{
+        orders,
+        messages,
+        open,
+        order,
+        close,
+        save,
+        busy,
+        filter,
+        preset,
+        revision,
+      }}
+    >
+      <div className="adminShell">
+        {menu && (
+          <button
+            className="scrim"
+            aria-label="Close menu"
+            onClick={() => expand(false)}
+          />
+        )}
+        <aside className={menu ? "show" : ""}>
+          <Logo />
+          <nav>
+            {Object.entries(pages).map(([name, I], i) => (
+              <React.Fragment key={name}>
+                {[0, 4, 7].includes(i) && (
+                  <small>
+                    {i === 0 ? "Workspace" : i === 4 ? "Business" : "Support"}
+                  </small>
+                )}
+                <a
+                  href={"#/" + name.toLowerCase()}
+                  onClick={() => {
+                    expand(false);
+                    filter("All statuses");
+                  }}
+                  aria-current={page === name ? "page" : undefined}
+                >
+                  <I />
+                  {name}
+                  {name === "Orders" && pending > 0 && <b>{pending}</b>}
+                  {name === "Inbox" && unread > 0 && <b>{unread}</b>}
+                </a>
+              </React.Fragment>
+            ))}
+          </nav>
+          <a className="visit" href={storeURL} target="_blank" rel="noreferrer">
+            <Store />
+            View store
+            <ExternalLink />
+          </a>
+          <div className="profile">
+            <i>{initials(user.name)}</i>
+            <span>
+              {user.name}
+              <small>Store manager</small>
+            </span>
+            <Icon icon={LogOut} label="Sign out" onClick={logout} />
+          </div>
+        </aside>
+        <main>
+          <header>
+            <Icon label="Menu" icon={Menu} onClick={() => expand(true)} />
+            <span className="crumb">
+              Admin <ChevronRight /> <b>{page}</b>
+            </span>
+            <div className="global">
+              <Find
+                q={query}
+                set={search}
+                placeholder="Find an order or sticker"
+              />
+              {query && (
+                <div className="matches">
+                  {[
+                    ...orders
+                      .filter((o) =>
+                        match(query, o.id, o.email, o.shipping.name),
+                      )
+                      .slice(0, 4)
+                      .map((o) => ({
+                        name: o.shipping.name,
+                        sub: o.id,
+                        act: () => order(o),
+                      })),
+                    ...catalog
+                      .filter(
+                        (p) =>
+                          p.state !== "Deleted" && match(query, p.name, p.id),
+                      )
+                      .slice(0, 4)
+                      .map((p) => ({
+                        name: p.name,
+                        sub: cash(p.price),
+                        act: () => open({ type: "sticker", p }),
+                      })),
+                  ].map((r, i) => (
+                    <button
+                      key={i}
+                      onClick={() => {
+                        r.act();
+                        search("");
+                      }}
+                    >
+                      {r.name}
+                      <small>{r.sub}</small>
+                    </button>
+                  ))}
+                  <button onClick={() => search("")}>Clear search</button>
+                </div>
+              )}
+            </div>
+            <span className={"sync" + (error || !connected ? " offline" : "")}>
+              <i />
+              {error || (data && !connected)
+                ? "Offline"
+                : data
+                  ? "Connected"
+                  : "Connecting"}
+            </span>
+            <Icon icon={Mail} label="Open inbox" onClick={() => go("Inbox")} />
+          </header>
+          <div className="content" key={page}>
+            {data && !connected && (
+              <p role="alert">
+                Offline · Showing the last update. Changes are paused until
+                reconnection.
+              </p>
+            )}
+            {error ? (
+              <Empty>
+                {error}
+                <button onClick={() => location.reload()}>Reconnect</button>
+              </Empty>
+            ) : !data || !revision ? (
+              <Empty>Loading store data…</Empty>
+            ) : page === "Overview" || page === "Reports" ? (
+              <Dashboard reports={page === "Reports"} />
+            ) : page === "Orders" ? (
+              <Orders />
+            ) : page === "Stickers" ? (
+              <Stickers />
+            ) : page === "Coupons" ? (
+              <Coupons />
+            ) : page === "Shipping" ? (
+              <Shipping />
+            ) : page === "Customers" ? (
+              <Customers />
+            ) : (
+              <Messages />
+            )}
+          </div>
+        </main>
+      </div>
+      {selected && modal?.type === "order" && <OrderPanel o={selected} />}
+      {modal?.type === "sticker" && <StickerEditor p={modal.p} />}
+      {modal?.type === "coupon" && <CouponEditor c={modal.c} />}
+      {modal?.type === "customer" && <CustomerPanel email={modal.email} />}
+      {notice && (
+        <div role="status" className="toast">
+          <Check />
+          {notice}
+        </div>
+      )}
+    </C.Provider>
+  );
+}
+function Title({ name, description, children }) {
+  return (
+    <div className="title">
+      <div>
+        <h1>{name}</h1>
+        <p>{description}</p>
+      </div>
+      <div className="tools">{children}</div>
+    </div>
+  );
+}
+function Period({ value, set }) {
+  return (
+    <label className="period">
+      <CalendarDays />
+      <select
+        aria-label="Date range"
+        value={value}
+        onChange={(e) => set(+e.target.value)}
+      >
+        <option value="1">Today</option>
+        {[7, 30, 90, 365].map((d) => (
+          <option key={d} value={d}>
+            Last {d} days
+          </option>
+        ))}
+        <option value="0">All time</option>
+      </select>
+      <ChevronDown />
+    </label>
+  );
+}
+function inPeriod(o, d) {
+  return !d || dateKey(o.created) >= dateKey(Date.now() - (d - 1) * 86400000);
+}
+function Dashboard({ reports }) {
+  const { orders, open, filter } = useAdmin(),
+    [range, set] = useState(30);
+  const rows = orders.filter((o) => inPeriod(o, range)),
+    a = summary(rows),
+    pending = orders.filter((o) => o.status === "Confirmed"),
+    items = {};
+  for (const o of rows.filter(
+    (o) => !["Cancelled", "Returned"].includes(o.status),
+  ))
+    for (const i of o.items) {
+      const x = (items[i.id] ??= { ...originalItem(i), units: 0, total: 0 });
+      x.units += i.qty;
+      x.total += i.qty * i.unit;
+    }
+  const top = Object.values(items).sort((x, y) => y.units - x.units);
+  return (
+    <>
+      <Title
+        name={reports ? "Sales reports" : "Overview"}
+        description={
+          reports
+            ? "Sales and receipts by order date · India time"
+            : "Your store at a glance"
+        }
+      >
+        <Period value={range} set={set} />
+        {reports ? (
+          <button className="gold" onClick={() => exportOrders(rows)}>
+            <Download />
+            Export CSV
+          </button>
+        ) : (
+          <button className="gold" onClick={() => open({ type: "sticker" })}>
+            <Plus />
+            Add sticker
+          </button>
+        )}
+      </Title>
+      <div className="kpis">
+        {[
+          [Wallet, "Net collected", cash(a.collected), "Receipts less refunds"],
+          [ShoppingBag, "Total orders", a.count, "Including cancellations"],
+          [
+            IndianRupee,
+            "Order value",
+            cash(a.booked),
+            "Excludes returns & cancellations",
+          ],
+          [Clock, "Awaiting payment", cash(a.unpaid), "Open cash on delivery"],
+        ].map(([I, t, n, h]) => (
+          <section className="box stat" key={t}>
+            <span>
+              <I />
+              {t}
+            </span>
+            <strong>{n}</strong>
+            <small>{h}</small>
+          </section>
+        ))}
+      </div>
+      <div className="dash">
+        <section className="box graph">
+          <Chart rows={rows} range={range} />
+        </section>
+        <section className="box">
+          <h2>{reports ? "Breakdown" : "Fulfilment"}</h2>
+          {reports ? (
+            <dl>
+              {[
+                ["Units sold", a.units],
+                ["Average order", cash(a.average)],
+                ["Discounts", cash(a.discount)],
+                ["Shipping charged", cash(a.shipping)],
+                ["Refunds recorded", cash(a.refunds)],
+                ["Returns", rows.filter((o) => o.status === "Returned").length],
+              ].map(([t, n]) => (
+                <div key={t}>
+                  <dt>{t}</dt>
+                  <dd>{n}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <>
+              <button
+                className="queue"
+                onClick={() => {
+                  filter("Confirmed");
+                  go("Orders");
+                }}
+              >
+                <PackageCheck />
+                <span>
+                  <b>
+                    {pending.length} new{" "}
+                    {pending.length === 1 ? "order" : "orders"}
+                  </b>
+                  <small>Ready for packing · All time</small>
+                </span>
+                <ChevronRight />
+              </button>
+              {["Packing", "Shipped", "Delivered", "Returned", "Cancelled"].map(
+                (t) => (
+                  <div className="statusRow" key={t}>
+                    <Tag value={t} />
+                    <b>{rows.filter((o) => o.status === t).length}</b>
+                  </div>
+                ),
+              )}
+            </>
+          )}
+        </section>
+        <section className="box recent">
+          <div className="bar">
+            <h2>{reports ? "Order records" : "Recent orders"}</h2>
+            <button
+              className="link"
+              onClick={() => {
+                filter("All statuses");
+                go("Orders");
+              }}
+            >
+              All orders <ArrowRight />
+            </button>
+          </div>
+          <OrderTable rows={reports ? rows : rows.slice(0, 5)} compact />
+        </section>
+        <section className="box leaders">
+          <div className="bar">
+            <h2>Top stickers</h2>
+            {reports && (
+              <Icon
+                label="Export sticker sales"
+                icon={Download}
+                onClick={() =>
+                  csv("stickers", [
+                    ["Design", "Units", "Before discounts"],
+                    ...top.map((p) => [p.name, p.units, p.total]),
+                  ])
+                }
+              />
+            )}
+          </div>
+          {!top.length ? (
+            <Empty>Rankings appear after the first sale.</Empty>
+          ) : (
+            top.slice(0, reports ? undefined : 5).map((p) => (
+              <div key={p.id} className="line">
+                <Artwork src={p.img} alt="" />
+                <span>
+                  {p.name}
+                  <small>{p.units} sold</small>
+                </span>
+                <b>{cash(p.total)}</b>
+              </div>
+            ))
+          )}
+        </section>
+      </div>
+      {reports && (
+        <p className="foot">
+          Amounts reflect the current state of orders placed in the selected
+          period. Top sticker sales are before discounts and shipping.
+          Collection and refund entries record off-site payments.
+        </p>
+      )}
+    </>
+  );
+}
+function Chart({ rows, range }) {
+  const [metric, choose] = useState("collected"),
+    [hover, set] = useState(null);
+  const today = Date.parse(dateKey(Date.now())),
+    day = 86400000;
+  const days =
+    range ||
+    Math.max(
+      7,
+      1 +
+        (today - Date.parse(dateKey(rows.at(-1)?.created || Date.now()))) / day,
+    );
+  const buckets = Math.min(12, days),
+    step = Math.ceil(days / buckets);
+  const series = Array.from({ length: Math.ceil(days / step) }, (_, i) => {
+    const from = today - (days - 1 - i * step) * day;
+    const until = Math.min(today, from + (step - 1) * day);
+    return {
+      label: new Date(from).toLocaleDateString("en-IN", {
+        day: "numeric",
+        month: "short",
+        timeZone: "UTC",
+      }),
+      from,
+      until,
+      value: 0,
+    };
+  });
+  for (const o of rows) {
+    const t = Date.parse(dateKey(o.created)),
+      b = series.find((b) => b.from <= t && b.until >= t);
+    if (b)
+      b.value +=
+        metric === "collected"
+          ? collected(o)
+          : ["Cancelled", "Returned"].includes(o.status)
+            ? 0
+            : o.bill.total;
+  }
+  const max = Math.max(100, ...series.map((x) => x.value)),
+    h = Math.ceil(max / 100) * 100;
+  const index = hover ?? series.length - 1,
+    point = series[index] || series.at(-1);
+  return (
+    <>
+      <div className="bar">
+        <h2>Sales trend</h2>
+        <select
+          aria-label="Chart metric"
+          value={metric}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="collected">Net collected</option>
+          <option value="booked">Order value</option>
+        </select>
+      </div>
+      <p className="readout">
+        {when(point.from)}
+        {point.until !== point.from && " – " + when(point.until)}{" "}
+        <b>{cash(point.value)}</b>
+      </p>
+      <div className="chart" onMouseLeave={() => set(null)}>
+        {[4, 3, 2, 1, 0].map((n) => (
+          <div className="guide" key={n} style={{ bottom: n * 25 + "%" }}>
+            <span>{cash((h * n) / 4)}</span>
+          </div>
+        ))}
+        {series.map((b, i) => (
+          <button
+            key={i}
+            title={b.label + " · " + cash(b.value)}
+            aria-label={b.label + " " + cash(b.value)}
+            onFocus={() => set(i)}
+            onMouseEnter={() => set(i)}
+            onClick={() => set(i)}
+          >
+            <i style={{ height: Math.max(1, (100 * b.value) / h) + "%" }} />
+            <small>{b.label}</small>
+          </button>
+        ))}
+      </div>
+    </>
+  );
+}
+function OrderTable({ rows, compact = false }) {
+  const { order } = useAdmin(),
+    [page, set] = useState(0),
+    size = 15,
+    n = Math.min(page, Math.max(0, Math.ceil(rows.length / size) - 1));
+  if (!rows.length) return <Empty>No orders in this view.</Empty>;
+  return (
+    <>
+      <div className="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Order</th>
+              <th>Customer</th>
+              <th>Status</th>
+              {!compact && <th>Payment</th>}
+              <th>Total</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.slice(n * size, (n + 1) * size).map((o) => (
+              <tr key={keyOf(o)} onClick={() => order(o)}>
+                <td>
+                  <button className="link" title={o.id}>
+                    #{o.id.slice(-8)}
+                  </button>
+                  <small>{when(o.created)}</small>
+                </td>
+                <td>
+                  {o.shipping.name}
+                  {!compact && <small>{o.email}</small>}
+                </td>
+                <td>
+                  <Tag value={o.status} />
+                </td>
+                {!compact && (
+                  <td>
+                    {o.refunded
+                      ? "Refunded " + cash(o.refunded)
+                      : paid(o)
+                        ? "Collected"
+                        : o.status === "Cancelled" || o.status === "Returned"
+                          ? "Closed"
+                          : "COD due"}
+                  </td>
+                )}
+                <td>
+                  <b>{cash(o.bill.total)}</b>
+                </td>
+                <td>
+                  <ChevronRight />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {rows.length > size && (
+        <div className="bar pager">
+          <Icon
+            label="Previous page"
+            icon={ChevronLeft}
+            onClick={() => set(n - 1)}
+            disabled={!n}
+          />
+          Page {n + 1} of {Math.ceil(rows.length / size)}
+          <Icon
+            label="Next page"
+            icon={ChevronRight}
+            disabled={(n + 1) * size >= rows.length}
+            onClick={() => set(n + 1)}
+          />
+        </div>
+      )}
+    </>
+  );
+}
+function Orders() {
+  const { orders, preset, filter } = useAdmin(),
+    [q, set] = useState(""),
+    [from, start] = useState(""),
+    [to, end] = useState(""),
+    [pay, pick] = useState("All payments");
+  const rows = orders.filter(
+    (o) =>
+      (preset === "All statuses" || preset === o.status) &&
+      (!from || dateKey(o.created) >= from) &&
+      (!to || dateKey(o.created) <= to) &&
+      match(
+        q,
+        o.id,
+        o.shipping.name,
+        o.shipping.phone,
+        o.email,
+        o.tracking,
+        o.code,
+        o.items.map((i) => originalItem(i).name),
+      ) &&
+      (pay === "All payments" ||
+        (pay === "Refunded"
+          ? o.refunded
+          : pay === "Collected"
+            ? paid(o)
+            : !paid(o) && !["Cancelled", "Returned"].includes(o.status))),
+  );
+  return (
+    <>
+      <Title
+        name="Orders"
+        description={
+          rows.length +
+          " matching · " +
+          cash(summary(rows).booked) +
+          " order value"
+        }
+      >
+        <button onClick={() => exportOrders(rows)}>
+          <Download />
+          Export CSV
+        </button>
+      </Title>
+      <section className="box">
+        <div className="tools filters">
+          <Find
+            q={q}
+            set={set}
+            placeholder="Search orders, products or customers"
+          />
+          <select
+            aria-label="Status"
+            value={preset}
+            onChange={(e) => filter(e.target.value)}
+          >
+            {["All statuses", ...stages].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <select
+            aria-label="Payment"
+            value={pay}
+            onChange={(e) => pick(e.target.value)}
+          >
+            {["All payments", "COD due", "Collected", "Refunded"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
+          </select>
+          <label>
+            From{" "}
+            <input
+              type="date"
+              value={from}
+              onChange={(e) => start(e.target.value)}
+            />
+          </label>
+          <label>
+            To{" "}
+            <input
+              type="date"
+              value={to}
+              onChange={(e) => end(e.target.value)}
+            />
+          </label>
+          <button
+            className="link"
+            onClick={() => {
+              start("");
+              end("");
+              filter("All statuses");
+              pick("All payments");
+              set("");
+            }}
+          >
+            Clear
+          </button>
+        </div>
+        <OrderTable rows={rows} key={[q, from, to, preset, pay].join("|")} />
+      </section>
+    </>
+  );
+}
+function OrderPanel({ o }) {
+  const { save, busy } = useAdmin(),
+    s = o.shipping;
+  const act = (action, fields = {}) =>
+    save(
+      "status",
+      { id: o.id, key: o.key, version: o.version || 0, action, ...fields },
+      "Order updated",
+      false,
+    );
+  const [note, set] = useState(o.note || "");
+  return (
+    <Modal title="Order details">
+      <div className="bar">
+        <Tag value={o.status} />
+        <button onClick={() => window.print()}>
+          <Printer />
+          Print receipt
+        </button>
+      </div>
+      <h3 className="long">{o.id}</h3>
+      <small>
+        {when(o.created, true)} ·{" "}
+        {o.method === "cod" ? "Cash on delivery" : "Online payment"}
+      </small>
+      <div className="piece">
+        <h3>Deliver to</h3>
+        <b>{s.name}</b>
+        <p>
+          {s.address}, {s.city}, {s.state} {s.pin}
+        </p>
+        <a href={"tel:" + s.phone}>{s.phone}</a> ·{" "}
+        <a href={"mailto:" + encodeURIComponent(o.email)}>{o.email}</a>
+      </div>
+      <div className="piece">
+        {o.items.map((i) => (
+          <div className="line" key={i.id + i.size}>
+            <Artwork src={originalItem(i).img} alt="" />
+            <span>
+              {originalItem(i).name}
+              <small>
+                {i.size} cm · {cash(i.unit)} × {i.qty}
+              </small>
+            </span>
+            <b>{cash(i.unit * i.qty)}</b>
+          </div>
+        ))}
+        <dl>
+          <div>
+            <dt>Subtotal</dt>
+            <dd>{cash(o.bill.subtotal)}</dd>
+          </div>
+          <div>
+            <dt>Shipping</dt>
+            <dd>{cash(o.bill.shipping)}</dd>
+          </div>
+          {!!o.bill.discount && (
+            <div>
+              <dt>Discount · {o.code}</dt>
+              <dd>−{cash(o.bill.discount)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>
+              <b>Total</b>
+            </dt>
+            <dd>{cash(o.bill.total)}</dd>
+          </div>
+        </dl>
+      </div>
+      <div className="piece">
+        <h3>Order history</h3>
+        {Object.entries({
+          Confirmed: o.created,
+          ...o.history,
+          ...(o.status !== "Confirmed" && !o.history?.[o.status]
+            ? { [o.status]: null }
+            : {}),
+        })
+          .sort((a, b) => (a[1] || Infinity) - (b[1] || Infinity))
+          .map(([stage, at]) => (
+            <div className="stage" key={stage}>
+              <CheckCircle2 />
+              {stage}
+              <small>{at ? when(at, true) : "Time unavailable"}</small>
+            </div>
+          ))}
+        {o.carrier && (
+          <p>
+            {o.carrier} · {o.tracking}
+          </p>
+        )}
+        <div className="tools noPrint">
+          {transitions(o.status).map((t) => (
+            <button
+              key={t}
+              disabled={busy}
+              className={
+                ["Cancelled", "Returned"].includes(t) ? "danger" : "gold"
+              }
+              onClick={() => {
+                if (
+                  confirm(
+                    "Change this order to " +
+                      t +
+                      "? This updates the customer’s tracking view.",
+                  )
+                )
+                  act("status", { status: t });
+              }}
+            >
+              {t === "Cancelled" ? "Cancel order" : "Mark " + t}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="piece">
+        <h3>Payment record</h3>
+        <p>
+          {paid(o)
+            ? "Collected " +
+              cash(o.bill.total) +
+              (o.paidAt ? " · " + when(o.paidAt, true) : "")
+            : ["Cancelled", "Returned"].includes(o.status)
+              ? "No payment collected"
+              : "Awaiting collection"}
+        </p>
+        {Object.values(o.refunds || {}).map((r) => (
+          <p key={r.at}>
+            Refund · {cash(r.amount)} · {when(r.at, true)}
+          </p>
+        ))}
+        {paid(o) && <b>Net collected · {cash(collected(o))}</b>}
+        {!paid(o) && o.status === "Delivered" && (
+          <button
+            disabled={busy}
+            className="gold noPrint"
+            onClick={() => {
+              if (
+                confirm(
+                  "Confirm you received " + cash(o.bill.total) + " in full?",
+                )
+              )
+                act("collect");
+            }}
+          >
+            Record cash collected
+          </button>
+        )}
+        {collected(o) > 0 && (
+          <form
+            className="tools noPrint"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const amount = +info(e).amount;
+              if (
+                confirm(
+                  "Record " +
+                    cash(amount) +
+                    " already refunded outside the app? No money will be sent.",
+                )
+              )
+                act("refund", { amount });
+            }}
+          >
+            <input
+              type="number"
+              required
+              aria-label="Refund amount"
+              placeholder="Amount in ₹"
+              name="amount"
+              min="1"
+              max={collected(o)}
+            />
+            <button disabled={busy}>Record refund</button>
+          </form>
+        )}
+      </div>
+      {!["Cancelled", "Returned"].includes(o.status) && (
+        <form
+          className="piece noPrint"
+          onSubmit={(e) => {
+            e.preventDefault();
+            act("shipping", info(e));
+          }}
+        >
+          <h3>Shipment tracking</h3>
+          <div className="two">
+            <Field
+              title="Courier"
+              name="carrier"
+              maxLength="80"
+              defaultValue={o.carrier}
+            />
+            <Field
+              title="Tracking number"
+              name="tracking"
+              maxLength="90"
+              defaultValue={o.tracking}
+            />
+          </div>
+          <button disabled={busy}>Save tracking</button>
+        </form>
+      )}
+      <form
+        className="piece noPrint"
+        onSubmit={(e) => {
+          e.preventDefault();
+          act("note", { note });
+        }}
+      >
+        <label className="field">
+          Private team notes
+          <textarea
+            rows={3}
+            maxLength={1500}
+            value={note}
+            onChange={(e) => set(e.target.value)}
+          />
+        </label>
+        <button disabled={busy}>Save notes</button>
+      </form>
+    </Modal>
+  );
+}
+async function compress(file) {
+  if (
+    !["image/webp", "image/png", "image/jpeg"].includes(file.type) ||
+    file.size > 10000000
+  )
+    throw Error("Choose a PNG, JPEG or WebP up to 10 MB.");
+  const bitmap = await createImageBitmap(file);
+  for (const width of [960, 740, 560, 400]) {
+    const scale = Math.min(1, width / Math.max(bitmap.width, bitmap.height)),
+      canvas = document.createElement("canvas");
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas
+      .getContext("2d")
+      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const data = canvas.toDataURL("image/webp", 0.88);
+    if (data.startsWith("data:image/webp;") && data.length <= 256000) {
+      bitmap.close();
+      return data;
+    }
+  }
+  bitmap.close();
+  throw Error("Try a smaller image or upload from Chrome.");
+}
+function Stickers() {
+  const { open } = useAdmin(),
+    [q, set] = useState(""),
+    [status, pick] = useState("Catalog"),
+    [category, choose] = useState("");
+  const rows = catalog.filter(
+    (p) =>
+      (status === "Catalog" ? p.state !== "Deleted" : p.state === status) &&
+      (!category || p.tags.includes(category)) &&
+      match(q, p.name, p.tags, p.id),
+  );
+  return (
+    <>
+      <Title
+        name="Stickers"
+        description={rows.length + " designs · Printed to order"}
+      >
+        <button className="gold" onClick={() => open({ type: "sticker" })}>
+          <Plus />
+          Add sticker
+        </button>
+      </Title>
+      <div className="tools filters">
+        <Find q={q} set={set} placeholder="Search stickers" />
+        <select
+          aria-label="Availability"
+          value={status}
+          onChange={(e) => pick(e.target.value)}
+        >
+          {["Catalog", "Live", "Hidden", "Sold out", "Deleted"].map((t) => (
+            <option key={t}>{t}</option>
+          ))}
+        </select>
+        <select
+          aria-label="Category"
+          value={category}
+          onChange={(e) => choose(e.target.value)}
+        >
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c}>{c}</option>
+          ))}
+        </select>
+      </div>
+      <div className="products">
+        {rows.map((p) => (
+          <button key={p.id} onClick={() => open({ type: "sticker", p })}>
+            <div>
+              <Artwork src={p.img} alt="" />
+              <Tag value={p.state} />
+            </div>
+            <span>
+              <b>{p.name}</b>
+              <Pencil />
+            </span>
+            <small>
+              {cash(p.prices[5])} / {cash(p.price)} / {cash(p.prices[10])}
+            </small>
+          </button>
+        ))}
+      </div>
+      {!rows.length && <Empty>No matching stickers.</Empty>}
+    </>
+  );
+}
+const allTags = [...new Set([...categories, ...collections])];
+function StickerEditor({ p }) {
+  const { save, busy } = useAdmin(),
+    [art, replace] = useState(""),
+    [pending, wait] = useState(false),
+    [msg, err] = useState(""),
+    [tags, pick] = useState(allTags.filter((t) => p?.tags.includes(t)));
+  const write = (value, art) =>
+    save(
+      "config",
+      { type: "stickers", value, art, revision: p?.revision || 0 },
+      "Catalog updated",
+    );
+  function submit(e) {
+    e.preventDefault();
+    const data = info(e);
+    if (!art && !p) return err("Choose your sticker artwork.");
+    if (!tags.length) return err("Select a category or collection.");
+    const id = p?.id || "s" + crypto.randomUUID();
+    const img = art ? "art:" + crypto.randomUUID() : p.img;
+    write(
+      {
+        ...data,
+        id,
+        img,
+        tags: tags.join(" "),
+        prices: Object.fromEntries(sizes.map((s) => [s, +data[s]])),
+      },
+      art,
+    );
+  }
+  return (
+    <Modal title={p ? "Edit sticker" : "Add sticker"}>
+      <form onSubmit={submit}>
+        <label className="upload">
+          {art || p ? (
+            <Artwork src={art || p.img} alt="Artwork preview" />
+          ) : (
+            <Upload />
+          )}
+          <span>
+            {pending
+              ? "Optimizing…"
+              : p || art
+                ? "Replace artwork"
+                : "Upload artwork"}
+            <small>PNG, WebP or JPEG · Up to 10 MB</small>
+          </span>
+          <input
+            aria-label="Artwork"
+            type="file"
+            disabled={pending}
+            accept="image/webp,image/png,image/jpeg"
+            onChange={async (e) => {
+              const file = e.target.files[0];
+              if (!file) return;
+              wait(true);
+              err("");
+              try {
+                replace(await compress(file));
+              } catch (e) {
+                err(e.message);
+              } finally {
+                wait(false);
+              }
+            }}
+          />
+        </label>
+        <Field
+          title="Sticker name"
+          name="name"
+          defaultValue={p?.name}
+          maxLength={80}
+        />
+        <label className="field">
+          Description
+          <textarea
+            name="description"
+            defaultValue={p?.description}
+            maxLength={500}
+            required
+            rows="3"
+          />
+        </label>
+        <h3>Price by size</h3>
+        <div className="two three">
+          {sizes.map((s) => (
+            <Field
+              key={s}
+              title={s + " cm · ₹"}
+              name={String(s)}
+              type="number"
+              min="1"
+              max="100000"
+              defaultValue={p?.prices[s]}
+            />
+          ))}
+        </div>
+        <h3>Categories & collections</h3>
+        <div className="chips">
+          {allTags.map((t) => (
+            <button
+              key={t}
+              type="button"
+              aria-pressed={tags.includes(t)}
+              onClick={() =>
+                pick(
+                  tags.includes(t) ? tags.filter((x) => x !== t) : [...tags, t],
+                )
+              }
+            >
+              {t}
+            </button>
+          ))}
+        </div>
+        <label className="field">
+          Availability
+          <select
+            name="state"
+            defaultValue={
+              p?.state === "Deleted" ? "Hidden" : p?.state || "Live"
+            }
+          >
+            <option>Live</option>
+            <option>Hidden</option>
+            <option>Sold out</option>
+          </select>
+        </label>
+        <small>
+          Only live stickers can be ordered. Deleting removes the listing and
+          preserves existing order records.
+        </small>
+        {msg && <p role="alert">{msg}</p>}
+        <div className="tools">
+          <button disabled={busy || pending} className="gold">
+            {p?.state === "Deleted" ? "Restore sticker" : "Save sticker"}
+          </button>
+          {p && p.state !== "Deleted" && (
+            <button
+              disabled={busy}
+              type="button"
+              className="danger"
+              onClick={() => {
+                if (
+                  confirm(
+                    "Remove " +
+                      p.name +
+                      " from the store? You can restore it from Deleted.",
+                  )
+                )
+                  write({ ...p, state: "Deleted" });
+              }}
+            >
+              <Trash2 />
+              Delete
+            </button>
+          )}
+        </div>
+      </form>
+    </Modal>
+  );
+}
+function Coupons() {
+  const { open, save, busy } = useAdmin();
+  return (
+    <>
+      <Title
+        name="Coupons"
+        description="Manage checkout discounts and expiry dates."
+      >
+        <button className="gold" onClick={() => open({ type: "coupon" })}>
+          <Plus />
+          New coupon
+        </button>
+      </Title>
+      <section className="box">
+        {Object.values(coupons).map((c) => (
+          <div className="coupon" key={c.code}>
+            <TicketPercent />
+            <div>
+              <b>{c.code}</b>
+              <small>
+                {c.kind === "flat" ? cash(c.amount) : c.amount + "%"} off ·{" "}
+                {c.minimum ? cash(c.minimum) + " minimum" : "No minimum"} ·{" "}
+                {c.expires ? "Ends " + when(c.expires - 1) : "No expiry"}
+              </small>
+            </div>
+            <Tag
+              value={
+                !c.enabled
+                  ? "Disabled"
+                  : available(c.code)
+                    ? "Active"
+                    : "Expired"
+              }
+            />
+            <button
+              disabled={busy}
+              onClick={() =>
+                save(
+                  "config",
+                  {
+                    type: "discounts",
+                    value: { ...c, enabled: !c.enabled },
+                    revision: c.revision || 0,
+                  },
+                  "Coupon updated",
+                )
+              }
+            >
+              {c.enabled ? "Disable" : "Enable"}
+            </button>
+            <Icon
+              icon={Pencil}
+              label={"Edit " + c.code}
+              onClick={() => open({ type: "coupon", c })}
+            />
+          </div>
+        ))}
+      </section>
+      <p className="foot">
+        Choose the featured homepage offer in Shipping & store settings. Only
+        one code applies per order.
+      </p>
+    </>
+  );
+}
+function CouponEditor({ c }) {
+  const { busy, save } = useAdmin(),
+    [kind, set] = useState(c?.kind || "percent");
+  function submit(e) {
+    e.preventDefault();
+    const b = info(e),
+      code = b.code.toUpperCase();
+    if (!c && coupons[code]) return alert("That code already exists.");
+    save(
+      "config",
+      {
+        type: "discounts",
+        revision: c?.revision || 0,
+        value: {
+          kind,
+          code,
+          amount: +b.amount,
+          enabled: !!b.enabled,
+          minimum: +b.minimum,
+          expires: b.end ? Date.parse(b.end + "T00:00:00+05:30") + 86400000 : 0,
+        },
+      },
+      "Coupon saved",
+    );
+  }
+  return (
+    <Modal title={c ? "Edit coupon" : "New coupon"}>
+      <form onSubmit={submit}>
+        <Field
+          title="Code"
+          name="code"
+          readOnly={!!c}
+          defaultValue={c?.code}
+          pattern="[a-zA-Z][a-zA-Z0-9_\-]{2,24}"
+          placeholder="WELCOME10"
+        />
+        <small>
+          Use 3–25 letters, numbers, dashes or underscores. Start with a letter.
+        </small>
+        <label className="field">
+          Discount type
+          <select value={kind} onChange={(e) => set(e.target.value)}>
+            <option value="percent">Percentage</option>
+            <option value="flat">Fixed amount</option>
+          </select>
+        </label>
+        <div className="two">
+          <Field
+            title={kind === "percent" ? "Percentage off" : "Amount off · ₹"}
+            name="amount"
+            type="number"
+            min="1"
+            max={kind === "percent" ? 100 : 100000}
+            defaultValue={c?.amount}
+          />
+          <Field
+            title="Minimum subtotal · ₹"
+            name="minimum"
+            type="number"
+            min="0"
+            max="100000"
+            defaultValue={c?.minimum || 0}
+          />
+        </div>
+        <Field
+          title="Valid through (IST) · optional"
+          name="end"
+          type="date"
+          required={false}
+          defaultValue={c?.expires ? dateKey(c.expires - 1) : ""}
+        />
+        <label className="check">
+          <input
+            type="checkbox"
+            name="enabled"
+            defaultChecked={c?.enabled ?? true}
+          />
+          Enable this coupon
+        </label>
+        <button disabled={busy} className="gold">
+          Save coupon
+        </button>
+      </form>
+    </Modal>
+  );
+}
+function Shipping() {
+  const { save, busy } = useAdmin(),
+    [draft, set] = useState({ ...settings });
+  function submit(e) {
+    e.preventDefault();
+    const b = info(e);
+    const value = { ...b, fee: +b.fee, threshold: +b.threshold };
+    if (+b.minDays > +b.maxDays)
+      return alert("Check the minimum and maximum delivery times.");
+    value.days =
+      b.minDays === b.maxDays ? b.minDays : b.minDays + "–" + b.maxDays;
+    save(
+      "config",
+      { type: "delivery", value, revision: draft.revision || 0 },
+      "Store settings saved",
+    ).then((ok) => {
+      if (ok) set({ ...value, revision: (draft.revision || 0) + 1 });
+    });
+  }
+  const days = draft.days.split(/[–-]/);
+  return (
+    <>
+      <Title
+        name="Shipping & store"
+        description="Updates apply to new checkouts across India."
+      />
+      <form onSubmit={submit} className="box settings">
+        <h2>Delivery rates</h2>
+        <div className="two">
+          <Field
+            title="Standard charge · ₹"
+            name="fee"
+            type="number"
+            defaultValue={draft.fee}
+            min={0}
+            max={100000}
+          />
+          <Field
+            title="Free shipping from · ₹"
+            name="threshold"
+            type="number"
+            defaultValue={draft.threshold}
+            min={0}
+            max={100000}
+          />
+        </div>
+        <small>
+          The threshold uses the subtotal before discounts. Set either amount to
+          zero for free delivery on all orders.
+        </small>
+        <div className="two">
+          <Field
+            title="Minimum business days"
+            name="minDays"
+            type="number"
+            defaultValue={days[0]}
+            min="1"
+            max="99"
+          />
+          <Field
+            title="Maximum business days"
+            name="maxDays"
+            type="number"
+            defaultValue={days.at(-1)}
+            min="1"
+            max="99"
+          />
+        </div>
+        <h2>Storefront promotion</h2>
+        <label className="field">
+          Featured coupon
+          <select name="promo" defaultValue={draft.promo}>
+            <option value="">No promotion</option>
+            {Object.keys(coupons).map((k) => (
+              <option key={k} value={k}>
+                {k}
+                {!available(k) ? " · inactive" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p>
+          Inactive coupons are hidden automatically. Codes shown here are
+          public.
+        </p>
+        <button className="gold" disabled={busy}>
+          Save settings
+        </button>
+      </form>
+    </>
+  );
+}
+function Customers() {
+  const { orders, open } = useAdmin(),
+    [q, set] = useState("");
+  const customers = Object.values(Object.groupBy(orders, (o) => o.email))
+    .map((rows) => ({
+      ...rows[0].shipping,
+      count: rows.length,
+      total: summary(rows).collected,
+      last: rows[0].created,
+    }))
+    .filter((c) => match(q, c.name, c.email, c.phone, c.city));
+  return (
+    <>
+      <Title
+        name="Customers"
+        description={
+          customers.length + " checkout email addresses · grouped by email"
+        }
+      >
+        <Find q={q} set={set} placeholder="Search customers" />
+      </Title>
+      <section className="box">
+        {customers.length ? (
+          customers.map((c) => (
+            <button
+              className="customer"
+              key={c.email}
+              onClick={() => open({ type: "customer", email: c.email })}
+            >
+              <i>{initials(c.name)}</i>
+              <span>
+                {c.name}
+                <small>{c.email}</small>
+              </span>
+              <span>
+                {c.count} orders<small>{when(c.last)}</small>
+              </span>
+              <b>
+                {cash(c.total)}
+                <small>Net collected</small>
+              </b>
+              <ChevronRight />
+            </button>
+          ))
+        ) : (
+          <Empty>No matching customers.</Empty>
+        )}
+      </section>
+    </>
+  );
+}
+function CustomerPanel({ email }) {
+  const { orders } = useAdmin(),
+    rows = orders.filter((o) => o.email === email),
+    s = rows[0].shipping;
+  return (
+    <Modal title={s.name}>
+      <p>
+        {s.email} · {s.phone}
+      </p>
+      <p>
+        {s.city}, {s.state}
+      </p>
+      <h3>Order history</h3>
+      <OrderTable compact rows={rows} />
+    </Modal>
+  );
+}
+function Messages() {
+  const { messages, busy, save } = useAdmin(),
+    [tab, set] = useState("Open"),
+    [q, search] = useState("");
+  const rows = messages.filter(
+    (m) =>
+      !!m.closed === (tab === "Resolved") &&
+      match(q, m.name, m.email, m.message),
+  );
+  return (
+    <>
+      <Title name="Inbox" description="Contact requests from the store">
+        <Find q={q} set={search} placeholder="Search messages" />
+      </Title>
+      <div className="chips filters">
+        {["Open", "Resolved"].map((t) => (
+          <button key={t} aria-pressed={tab === t} onClick={() => set(t)}>
+            {t}
+          </button>
+        ))}
+      </div>
+      {rows.length ? (
+        rows.map((m) => (
+          <section className="box message" key={m.id}>
+            <div className="bar">
+              <b>{m.name}</b>
+              <small>{when(m.created, true)}</small>
+            </div>
+            <small>{m.email}</small>
+            <p>{m.message}</p>
+            <div className="tools">
+              <a
+                className="button"
+                href={
+                  "mailto:" +
+                  encodeURIComponent(m.email) +
+                  "?subject=The%20Sticker%20Club"
+                }
+              >
+                <Mail />
+                Reply by email
+              </a>
+              <button
+                className="gold"
+                disabled={busy}
+                onClick={() =>
+                  save(
+                    "message",
+                    { id: m.id, closed: !m.closed },
+                    "Message updated",
+                  )
+                }
+              >
+                {m.closed ? "Reopen" : "Mark resolved"}
+              </button>
+            </div>
+          </section>
+        ))
+      ) : (
+        <Empty>No messages here.</Empty>
+      )}
+    </>
+  );
+}
+createRoot(document.getElementById("root")).render(<App />);

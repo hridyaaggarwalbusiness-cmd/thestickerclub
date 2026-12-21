@@ -21,8 +21,10 @@ import {
   set,
   onValue,
   serverTimestamp,
+  update,
 } from "firebase/database";
-import { price, totals, summarize } from "./catalog";
+import { orderLine, totals, calculate, terms, defaults } from "./catalog";
+import { changeConfig, orderChange } from "./operations";
 
 let services;
 async function start() {
@@ -85,6 +87,10 @@ async function profile(auth, db) {
   };
 }
 
+export async function connection(callback) {
+  const { db } = await ready();
+  return onValue(ref(db, ".info/connected"), (s) => callback(s.val() === true));
+}
 export async function watchSession(callback) {
   const { auth, db } = await ready();
   return onIdTokenChanged(auth, async (u) => {
@@ -115,7 +121,19 @@ function receipt(record, email, key) {
     id: record.id,
     email,
     items,
-    bill: summarize(subtotal, record.code),
+    bill: calculate(
+      subtotal,
+      record.terms || {
+        ...defaults,
+        kind: "percent",
+        amount: record.code === "STICK15" ? 15 : 0,
+        minimum: 0,
+      },
+    ),
+    code: record.code,
+    tracking: record.tracking,
+    carrier: record.carrier,
+    history: record.history,
     method: "cod",
     status: record.status,
     created: record.created,
@@ -139,18 +157,35 @@ const owned = (db, uid) =>
 export async function subscribe(type, params, callback, onError) {
   const { auth, db } = await ready();
   const fail = (e) => onError(friendly(e));
+  if (type === "config")
+    return onValue(ref(db, "shop"), (s) => callback(s.val() || {}), fail);
   if (type === "manage") {
     const result = { messages: [], orders: [] };
-    const listeners = ["orders", "messages"].map((collection) =>
-      onValue(
-        ref(db, collection),
-        (s) => {
-          result[collection] =
-            collection === "orders" ? ordersFrom(s) : messagesFrom(s);
-          callback({ ...result });
-        },
-        fail,
-      ),
+    const listeners = ["orders", "messages", "ops", "resolved"].map(
+      (collection) =>
+        onValue(
+          ref(db, collection),
+          (s) => {
+            result[collection] =
+              collection === "orders"
+                ? ordersFrom(s)
+                : collection === "messages"
+                  ? messagesFrom(s)
+                  : s.val() || {};
+            if (result.ops && result.resolved)
+              callback({
+                orders: result.orders.map((o) => ({
+                  ...o,
+                  ...result.ops[o.key],
+                })),
+                messages: result.messages.map((m) => ({
+                  ...m,
+                  closed: !!result.resolved[m.id],
+                })),
+              });
+          },
+          fail,
+        ),
     );
     return () => listeners.forEach((unsubscribe) => unsubscribe());
   }
@@ -194,12 +229,16 @@ async function execute(endpoint, b) {
   if (endpoint === "verify") return sendEmailVerification(auth.currentUser);
   if (endpoint === "reset")
     return sendPasswordResetEmail(auth, addressEmail(b.email));
+  if (endpoint === "config") return (await get(ref(db, "shop"))).val() || {};
+  if (endpoint.startsWith("art/") && /^art\/[a-z0-9-]+$/.test(endpoint))
+    return (await get(ref(db, endpoint))).val();
   if (!auth.currentUser) await signInAnonymously(auth);
   const uid = auth.currentUser.uid;
   if (endpoint === "orders" && b) {
     const { items, code, address, method, key } = b;
     if (method !== "cod") throw Error("Choose cash on delivery.");
-    totals(items, code);
+    if (totals(items, code).total !== b.expected)
+      throw Error("Prices changed. Review your order.");
     const shipping = Object.fromEntries(
       Object.entries(address).map(([k, v]) => [k, v.trim()]),
     );
@@ -210,11 +249,12 @@ async function execute(endpoint, b) {
       id,
       created: serverTimestamp(),
       code,
+      terms: terms(code),
       status: "Confirmed",
       items: Object.fromEntries(
         items.map(({ id, size, qty }) => [
           id + "-" + size,
-          { id, size, qty, unit: price(id, size) },
+          orderLine({ id, size, qty }),
         ]),
       ),
     };
@@ -236,7 +276,10 @@ async function execute(endpoint, b) {
     if (!record || record.id !== b.id.trim().toUpperCase())
       throw Error("Check your order number and checkout email.");
     if (endpoint === "cancel") {
-      await set(ref(db, path + "/status"), "Cancelled");
+      await update(ref(db, path), {
+        status: "Cancelled",
+        "history/Cancelled": serverTimestamp(),
+      });
       record.status = "Cancelled";
     }
     return receipt(record, addressEmail(b.email), key);
@@ -250,16 +293,40 @@ async function execute(endpoint, b) {
     });
     return { saved: true };
   }
-  if (endpoint === "manage") {
-    const [orders, messages] = await Promise.all(
-      ["orders", "messages"].map((k) => get(ref(db, k))),
-    );
-    return { orders: ordersFrom(orders), messages: messagesFrom(messages) };
+
+  if (endpoint === "manage/config") {
+    const [path, value] = changeConfig(b);
+    const patch = { ["shop/" + path]: value };
+    if (b.art && value.img?.startsWith("art:"))
+      patch["art/" + value.img.slice(4)] = b.art;
+    await update(ref(db), patch);
+    return (await get(ref(db, "shop"))).val() || {};
+  }
+  if (endpoint === "manage/message") {
+    if (!/^[a-z0-9_-]{20}$/i.test(b.id)) throw Error("Invalid message.");
+    await set(ref(db, "resolved/" + b.id), b.closed || null);
+    return { saved: true };
   }
   if (endpoint === "manage/status") {
     if (!/^[a-f0-9]{64}$/.test(b.key)) throw Error("Invalid order.");
-    await set(ref(db, "orders/" + b.key + "/receipt/status"), b.status);
-    return { status: b.status };
+    const base = "orders/" + b.key + "/receipt",
+      privatePath = "ops/" + b.key;
+    const [record, ops] = await Promise.all(
+      [base, privatePath].map((p) => get(ref(db, p))),
+    );
+    const order = { ...receipt(record.val(), "", b.key), ...ops.val() };
+    if ((order.version || 0) !== b.version)
+      throw Error("Order changed. Reopen it and try again.");
+    const patch = orderChange(order, b, serverTimestamp());
+    const changes = { [privatePath + "/version"]: b.version + 1 };
+    const hidden = ["note", "collect", "refund"].includes(b.action);
+    for (const [key, value] of Object.entries(patch)) {
+      if (key === "history")
+        changes[base + "/history/" + patch.status] = serverTimestamp();
+      else changes[(hidden ? privatePath : base) + "/" + key] = value;
+    }
+    await update(ref(db), changes);
+    return patch;
   }
   throw Error("This operation is unavailable.");
 }

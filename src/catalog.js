@@ -14,7 +14,7 @@ export const collections = [
   "Retro Club",
   "Japan Edit",
 ];
-export const products = [
+export const originals = [
   [
     "cat",
     "Cool Cat",
@@ -191,15 +191,82 @@ export const products = [
   description,
   img: "/stickers/" + id + ".webp",
 }));
-export const find = (id) => products.find((p) => p.id === id);
+// Published overrides sit on top of the bundled catalog. Historical receipts
+// carry their own item, delivery and discount terms.
 export const sizes = [5, 7, 10];
-export const price = (id, size) =>
-  find(id).price + { 5: -20, 7: 0, 10: 30 }[size];
+export const defaults = {
+  fee: 49,
+  threshold: 499,
+  days: "5–8",
+  promo: "STICK15",
+};
+export const standard = {
+  code: "STICK15",
+  kind: "percent",
+  amount: 15,
+  minimum: 0,
+  enabled: true,
+  expires: 0,
+};
+export let products = [],
+  catalog = [],
+  coupons = {},
+  settings = {};
+export function configure(config = {}) {
+  settings = { ...defaults, ...config.delivery };
+  coupons = { STICK15: standard, ...config.discounts };
+  const updates = config.stickers || {};
+  catalog = [
+    ...originals.filter((p) => !updates[p.id]),
+    ...Object.values(updates),
+  ].map((p) => ({
+    state: "Live",
+    prices: { 5: p.price - 20, 7: p.price, 10: p.price + 30 },
+    ...p,
+  }));
+  products = catalog.filter((p) => p.state === "Live");
+}
+configure();
+export const find = (id) => products.find((p) => p.id === id);
+export const price = (id, size) => find(id)?.prices[size];
+export function available(code, now = Date.now()) {
+  const c = coupons[code];
+  return c?.enabled && (!c.expires || c.expires > now) ? c : null;
+}
+export function terms(code = "") {
+  const c = available(code);
+  if (code && !c) throw Error("This coupon is invalid or expired.");
+  return {
+    fee: settings.fee,
+    threshold: settings.threshold,
+    kind: c?.kind || "percent",
+    amount: c?.amount || 0,
+    minimum: c?.minimum || 0,
+  };
+}
+export function calculate(subtotal, t) {
+  const shipping = subtotal >= t.threshold ? 0 : t.fee;
+  const discount =
+    subtotal < t.minimum
+      ? 0
+      : Math.min(
+          subtotal,
+          t.kind === "percent"
+            ? Math.round((subtotal * t.amount) / 100)
+            : t.amount,
+        );
+  return {
+    subtotal,
+    shipping,
+    discount,
+    total: subtotal + shipping - discount,
+  };
+}
 export function totals(items, code = "") {
   if (
     !Array.isArray(items) ||
     !items.length ||
-    items.length > 69 ||
+    items.length > 100 ||
     items.some(
       (i) =>
         !i ||
@@ -212,20 +279,25 @@ export function totals(items, code = "") {
     new Set(items.map((i) => i.id + "-" + i.size)).size !== items.length
   )
     throw Error("Check your cart quantities and sizes.");
-  const subtotal = items.reduce(
-    (sum, i) => sum + price(i.id, i.size) * i.qty,
-    0,
-  );
-  return summarize(subtotal, code);
+  const subtotal = items.reduce((s, i) => s + price(i.id, i.size) * i.qty, 0);
+  const t = terms(code);
+  if (subtotal < t.minimum)
+    throw Error("This coupon requires a subtotal of ₹" + t.minimum + ".");
+  return calculate(subtotal, t);
 }
-export function summarize(subtotal, code = "") {
-  const shipping = subtotal >= 499 ? 0 : 49;
-  if (code && code !== "STICK15") throw Error("This promo code is invalid.");
-  const discount = code ? Math.round(subtotal * 0.15) : 0;
+export function orderLine({ id, size, qty }) {
+  const p = find(id);
   return {
-    subtotal,
-    shipping,
-    discount,
-    total: subtotal + shipping - discount,
+    id,
+    size,
+    qty,
+    unit: price(id, size),
+    ...(p.revision ? { name: p.name, img: p.img } : {}),
   };
+}
+export function originalItem(i) {
+  return i.name
+    ? i
+    : originals.find((p) => p.id === i.id) ||
+        find(i.id) || { name: i.id, img: "/mark.svg" };
 }

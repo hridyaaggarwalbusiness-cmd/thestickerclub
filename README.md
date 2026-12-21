@@ -1,6 +1,6 @@
 # The Sticker Club
 
-This repository contains The Sticker Club storefront, 24 sticker designs, and the store management tools.
+This repository contains The Sticker Club storefront, 24 starter sticker designs, and the store management tools.
 
 The React storefront has a Firebase Hosting build and a separate Express/SQLite development server. Use Node.js 24 and npm. Run the commands from the project root.
 
@@ -28,28 +28,37 @@ Run `npm run test:storefront` after the build to exercise phone and desktop shop
 
 ## Firebase production
 
-The live site is https://stickkerclub.web.app. It uses the Firebase project `stickkerclub`, the existing registered web application, and the Realtime Database in Singapore. Hosting provides browser configuration at `/__/firebase/init.json`. The production client in `src/firebase.js` uses Firebase directly. It does not contact the development server.
+The store is https://stickkerclub.web.app and its manager portal is https://stickkerclub-admin.web.app. It uses the Firebase project `stickkerclub`, the existing registered web application, and the Realtime Database in Singapore. Hosting provides browser configuration at `/__/firebase/init.json`. The production client in `src/firebase.js` uses Firebase directly. It does not contact the development server.
 
 ### Release on request
 
 1. Merge reviewed changes into `main` and check the Store checks result.
 2. Open GitHub Actions → Deploy Firebase Hosting → Run workflow on `main`, or run `gh workflow run deploy.yml --ref main`. Normal pushes run checks without publishing.
-3. Verify the run and the live homepage. Firebase Hosting release history lists the corresponding Git commit.
+3. Verify the workflow and both live homepages. Firebase Hosting release history lists the corresponding Git commit.
 
-The workflow runs the store tests, builds the Firebase version with `npm run build:firebase` and deploys Hosting only. Google Workload Identity Federation restricts short-lived Hosting access to this repository's manual workflow on main. Do not add account tokens or private keys to GitHub. Security rules, prices and manager grants require separate owner authorization and are excluded from the Hosting identity.
+The workflow runs the store tests, builds both sites with `npm run build:firebase` and deploys their separate document roots via Firebase Hosting. Google Workload Identity Federation restricts short-lived Hosting access to this repository's manual workflow on main. Do not add account tokens or private keys to GitHub. The Hosting identity cannot modify database rules or grant manager rights. When rules change, apply the tested rules from the approved GitHub commit using project owner access before releasing the clients.
 
 ### Data and access
 
 - The shop takes cash-on-delivery orders. Orders, shipping details, support messages and catalog validation data are in Realtime Database. Cart and wishlist stay in the browser. Keep order numbers private. Receipts use a random order number and the checkout email to locate a non-personal tracking record. Guest access cannot list orders, read shipping addresses, view support messages, or advance fulfillment.
-- Database rules in `database.rules.json` validate the submitted variants, quantities, address fields, timestamps and status transitions. The manager view recalculates prices from validated line items. Keep `variants/{id}-{size}` in sync with `src/catalog.js` before releasing price changes. Deploy reviewed rules separately as project owner with `firebase deploy --only database --project stickkerclub`.
-- Firebase Authentication email/password is required for store accounts. The Firebase project owner's verified email is recorded in the private `ownerEmail` field. Register in the store with that email, verify it using the account menu, and sign in again for Store management. Only a Firebase administrator may grant additional managers by setting `managers/{Firebase Auth UID}` to true. Delete the grant to revoke access. Never grant access based on an unverified email.
+- Database rules in `database.rules.json` validate the submitted variants, quantities, address fields, timestamps and status transitions. The manager view recalculates prices from validated line items. The original 72 entries in `variants` are the fallback for untouched designs. The manager portal saves overrides in `shop/stickers`. Delivery and coupon terms are validated and saved with each new order. Regenerate `database.rules.json` with `node scripts/rules.mjs` after editing the generator. Deploy reviewed rules separately as project owner with `firebase deploy --only database --project stickkerclub`.
+- Firebase Authentication email/password is required for store accounts. The Firebase project owner's verified email is recorded in the private `ownerEmail` field. Use the same email and password on the admin site. For first use, register with that address on the admin site, select Verify email, follow the link, then sign out and back in. The store and admin site have separate browser sessions. Only a Firebase administrator may grant additional managers by setting `managers/{Firebase Auth UID}` to true. Delete the grant to revoke access. Never grant access based on an unverified email.
 - Guest orders and messages require an anonymous Firebase Auth session. Monitor the database, enforce appropriate anti-abuse controls for your traffic, and verify contact details before dispatch. No automated shipping service or card payments are enabled in the hosted build.
+
+## Admin workflow
+
+- **Orders** receives new orders in real time on Firebase. Search by customer, phone, order number, sticker, courier reference or coupon. Filter by date, stage and payment. Open a record for the itemised receipt, tracking details, private notes, time-stamped history, cancellations and returns. Confirm status changes only when they happen. Printing excludes internal notes.
+- **Reports** groups orders by placement date in India time. Order value includes shipping after discounts and excludes cancellations and returns. Net collected counts payments actually recorded minus refunds, including receipts for returned orders until refunded. Recording a collection or refund updates the ledger only. No funds move. Verify existing deliveries against your COD settlements before recording payments. CSV exports contain customer details. Store them securely.
+- **Stickers** supports manager uploads, edits, three independent size prices and availability. Live listings are orderable. Hidden, sold out and deleted listings are unlisted. Restore a deleted design from the Deleted filter. For print-to-order stock there is no quantity decrement. Uploaded WebP previews are compressed in the browser and saved separately in Realtime Database. Old image versions are retained for historical orders. Keep original print files separately. Listing metadata, images and coupon definitions are public so avoid confidential material. Monitor database usage on the free plan.
+- **Coupons** supports a percentage or rupee discount, minimum subtotal and optional inclusive expiry day in India. Disable codes to retire them. **Shipping** manages the standard rate, free shipping threshold, estimated delivery range and featured coupon across the shop. Historical totals use the terms at purchase.
+- **Customers** groups buyers by checkout email. **Inbox** handles open and resolved contact requests. Reply opens the device email client.
+- Local development uses `/admin.html`. After a local build, run `npm run test:admin` for the isolated browser test. For database rules, run the Firebase Realtime Database emulator on loopback port 9003 and execute `npm run test:rules`. It seeds only the local demo namespace. Expected permission denials are part of the test.
 
 ## Local Express store operations
 
 1. Register your own account through the account icon before allowing public registrations. Confirm you can log in to the account.
 2. In the server terminal, substitute that exact email in `npm run manage -- grant owner@example.com`. Grant access only to accounts you control. There are no default manager credentials.
-3. Refresh the shop and open Account → Store management. Search orders and view shipping details. Advance an order through Packing, Shipped and Delivered. Only mark a shipment when its real-world status changes. Customers see the updated status under Track Order. The Messages tab holds contact requests. Respond using your business email client.
+3. Refresh the shop and open Account → Store management. Search orders and view shipping details. Advance an order through Packing, Shipped and Delivered. Only mark a shipment when its real-world status changes. Customers see the updated status under Track Order. Inbox holds contact requests. Respond using your business email client.
 4. Use `npm run manage -- revoke owner@example.com` to remove manager privileges.
 
 Guest tracking requires both the order ID and the checkout email. Accounts show purchases placed while signed in. Cart and favorites are local to the browser. Orders are stored in `data/store.sqlite` unless `STORE_DB` points elsewhere. Use persistent storage with backups and protect it as customer data. This app is designed for one Node server. Do not deploy the data directory as static files.
@@ -66,7 +75,7 @@ Register `/api/stripe/webhook` for `checkout.session.completed` and `checkout.se
 
 ## Customize before launch
 
-- Edit designs, display names, tags and INR pricing in `src/catalog.js`. The artwork lives in `public/stickers`. Preserve existing product IDs for historical orders. Products are treated as printed to order, without finite inventory. The bestseller order is curated.
+- Manage designs, names, categories and INR pricing from Stickers. Preserve bundled IDs and assets so legacy receipts stay readable.
 - Review artwork and trademark rights, especially the sneaker design. Obtain production print proofs. The WebP illustrations are storefront assets.
 - Update the sample store terms, product claims, delivery estimates, pricing, tax treatment, ₹49 shipping, free shipping threshold of ₹499, and STICK15 promotion for your business. Storefront copy is in `src/main.jsx` and `src/art.jsx`. Rebuild and restart after changes.
 - Fulfillment and support are manual. There is no carrier integration, transactional email provider, password recovery email, automated tax service or automated refunds.
