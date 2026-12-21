@@ -216,6 +216,9 @@ export function totals(items, code = "") {
     (sum, i) => sum + price(i.id, i.size) * i.qty,
     0,
   );
+  return summarize(subtotal, code);
+}
+export function summarize(subtotal, code = "") {
   const shipping = subtotal >= 499 ? 0 : 49;
   if (code && code !== "STICK15") throw Error("This promo code is invalid.");
   const discount = code ? Math.round(subtotal * 0.15) : 0;

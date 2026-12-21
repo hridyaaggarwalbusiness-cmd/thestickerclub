@@ -1,0 +1,120 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+    "ownerEmail": {
+      ".read": "auth != null && auth.token.email_verified == true && auth.token.email == data.val()"
+    },
+    "managers": {
+      "$uid": {
+        ".read": "auth != null && auth.uid == $uid"
+      }
+    },
+    "orders": {
+      ".indexOn": [
+        "uid"
+      ],
+      ".read": "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))))",
+      "$key": {
+        ".write": "!data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/)",
+        ".validate": "newData.hasChildren(['uid','receipt','shipping'])",
+        "uid": {
+          ".validate": "(auth == null && newData.val() == 'guest') || (auth != null && newData.val() == auth.uid)"
+        },
+        "receipt": {
+          ".validate": "newData.hasChildren(['id','items','code','created','status'])",
+          "id": {
+            ".validate": "newData.isString() && newData.val().matches(/^ST-[A-F0-9]{32}$/)"
+          },
+          "items": {
+            ".validate": "newData.hasChildren()",
+            "$variant": {
+              ".validate": "newData.hasChildren(['id','unit','size','qty'])",
+              "id": {
+                ".validate": "newData.val() == root.child('variants').child($variant).child('id').val()"
+              },
+              "unit": {
+                ".validate": "newData.val() == root.child('variants').child($variant).child('unit').val()"
+              },
+              "size": {
+                ".validate": "newData.val() == root.child('variants').child($variant).child('size').val()"
+              },
+              "qty": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50 && newData.val() % 1 == 0"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "code": {
+            ".validate": "newData.val() == '' || newData.val() == 'STICK15'"
+          },
+          "created": {
+            ".validate": "newData.isNumber() && newData.val() == now"
+          },
+          "status": {
+            ".write": "newData.isString() && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))) && ((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && newData.val() == 'Delivered'))))",
+            ".validate": "data.exists() || newData.val() == 'Confirmed'"
+          },
+          "$other": {
+            ".validate": false
+          },
+          ".read": "$key.matches(/^[a-f0-9]{64}$/)"
+        },
+        "shipping": {
+          ".validate": "newData.hasChildren(['name','email','address','city','state','pin','phone'])",
+          "name": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+          },
+          "email": {
+            ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().matches(/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/)"
+          },
+          "address": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 240"
+          },
+          "city": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+          },
+          "state": {
+            ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+          },
+          "pin": {
+            ".validate": "newData.isString() && newData.val().matches(/^[1-9][0-9]{5}$/)"
+          },
+          "phone": {
+            ".validate": "newData.isString() && newData.val().matches(/^(\\+91 ?)?[6-9][0-9]{9}$/)"
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+    "messages": {
+      ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email == root.child('ownerEmail').val()))",
+      "$id": {
+        ".write": "!data.exists() && newData.exists() && $id.matches(/^[A-Za-z0-9_-]{20}$/)",
+        ".validate": "newData.hasChildren(['name','message','email','created'])",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length >= 2 && newData.val().length <= 120"
+        },
+        "message": {
+          ".validate": "newData.isString() && newData.val().length >= 5 && newData.val().length <= 2500"
+        },
+        "email": {
+          ".validate": "newData.isString() && newData.val().length <= 120 && newData.val().matches(/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/)"
+        },
+        "created": {
+          ".validate": "newData.isNumber() && newData.val() == now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

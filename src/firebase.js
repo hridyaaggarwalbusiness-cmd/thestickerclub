@@ -1,0 +1,270 @@
+import { initializeApp } from "firebase/app";
+import {
+  createUserWithEmailAndPassword,
+  getAuth,
+  signOut,
+  signInWithEmailAndPassword,
+  updateProfile,
+  sendEmailVerification,
+  sendPasswordResetEmail,
+  onIdTokenChanged,
+} from "firebase/auth";
+import {
+  getDatabase,
+  get,
+  ref,
+  query,
+  orderByChild,
+  equalTo,
+  push,
+  set,
+  onValue,
+  serverTimestamp,
+} from "firebase/database";
+import { price, totals, summarize } from "./catalog";
+
+let services;
+async function start() {
+  const response = await fetch("/__/firebase/init.json");
+  if (!response.ok) throw Error("Unable to load the Firebase configuration.");
+  const config = await response.json();
+  if (config.projectId !== "stickkerclub")
+    throw Error("Unexpected Firebase project.");
+  const app = initializeApp(config);
+  const auth = getAuth(app);
+  const db = getDatabase(
+    app,
+    "https://stickkerclub-default-rtdb.asia-southeast1.firebasedatabase.app",
+  );
+  await auth.authStateReady();
+  return { auth, db };
+}
+const ready = () => (services ??= start());
+const addressEmail = (value) => value.trim().toLowerCase();
+const errorMap = {
+  "auth/email-already-in-use":
+    "This email is already registered. Please sign in.",
+  "auth/invalid-email": "Please check your email address.",
+  "auth/invalid-credential": "Email or password is incorrect.",
+  "auth/invalid-login-credentials": "Email or password is incorrect.",
+  "auth/user-not-found": "Email or password is incorrect.",
+  "auth/wrong-password": "Email or password is incorrect.",
+  "auth/too-many-requests": "Too many requests. Try again later.",
+  "auth/network-request-failed": "Check your network connection and try again.",
+  "auth/weak-password": "Choose a stronger password.",
+  "auth/configuration-not-found":
+    "Account setup is in progress. Please try again later.",
+  "auth/operation-not-allowed":
+    "Sign-in is unavailable. Please try again later.",
+  PERMISSION_DENIED:
+    "This change was declined. Check your details and refresh.",
+};
+function friendly(e) {
+  return (
+    errorMap[e.code] ||
+    (/permission.denied/i.test(e.message)
+      ? errorMap.PERMISSION_DENIED
+      : e.message)
+  );
+}
+async function profile(auth, db) {
+  const u = auth.currentUser;
+  if (!u || u.isAnonymous) return null;
+  let manager = (await get(ref(db, "managers/" + u.uid))).val() === true;
+  if (!manager && u.emailVerified)
+    manager = await get(ref(db, "ownerEmail"))
+      .then((s) => s.val() === u.email)
+      .catch(() => false);
+  return {
+    id: u.uid,
+    name: u.displayName || u.email.split("@")[0],
+    email: u.email,
+    verified: u.emailVerified,
+    manager,
+  };
+}
+
+export async function watchSession(callback) {
+  const { auth, db } = await ready();
+  return onIdTokenChanged(auth, async (u) => {
+    try {
+      const p = await profile(auth, db);
+      if (auth.currentUser === u) callback(p);
+    } catch {
+      callback(null);
+    }
+  });
+}
+
+// Only the non-personal receipt can be accessed with the order number and email.
+// The full shipping record is restricted to the purchaser's own query or managers.
+async function trackingKey(id, email) {
+  const bytes = new TextEncoder().encode(
+    id.trim().toUpperCase() + "|" + addressEmail(email),
+  );
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(digest), (n) =>
+    n.toString(16).padStart(2, "0"),
+  ).join("");
+}
+function receipt(record, email, key) {
+  const items = Object.values(record.items);
+  const subtotal = items.reduce((s, i) => s + i.qty * i.unit, 0);
+  return {
+    id: record.id,
+    email,
+    items,
+    bill: summarize(subtotal, record.code),
+    method: "cod",
+    status: record.status,
+    created: record.created,
+    key,
+  };
+}
+const ordersFrom = (s) =>
+  Object.entries(s.val() || {})
+    .map(([key, row]) => ({
+      ...receipt(row.receipt, row.shipping.email, key),
+      shipping: row.shipping,
+    }))
+    .sort((a, b) => b.created - a.created);
+const messagesFrom = (s) =>
+  Object.entries(s.val() || {})
+    .map(([id, m]) => ({ ...m, id }))
+    .sort((a, b) => b.created - a.created);
+const owned = (db, uid) =>
+  query(ref(db, "orders"), orderByChild("uid"), equalTo(uid));
+
+export async function subscribe(type, params, callback, onError) {
+  const { auth, db } = await ready();
+  const fail = (e) => onError(friendly(e));
+  if (type === "manage") {
+    const result = { messages: [], orders: [] };
+    const listeners = ["orders", "messages"].map((collection) =>
+      onValue(
+        ref(db, collection),
+        (s) => {
+          result[collection] =
+            collection === "orders" ? ordersFrom(s) : messagesFrom(s);
+          callback({ ...result });
+        },
+        fail,
+      ),
+    );
+    return () => listeners.forEach((unsubscribe) => unsubscribe());
+  }
+  if (type === "orders")
+    return onValue(
+      owned(db, auth.currentUser.uid),
+      (s) => callback(ordersFrom(s)),
+      fail,
+    );
+  const key = await trackingKey(params.id, params.email);
+  return onValue(
+    ref(db, "orders/" + key + "/receipt"),
+    (s) => {
+      if (s.exists()) callback(receipt(s.val(), params.email, key));
+    },
+    fail,
+  );
+}
+async function execute(endpoint, b) {
+  const { auth, db } = await ready();
+  if (endpoint === "me")
+    return { user: await profile(auth, db), online: false };
+  if (endpoint === "register" || endpoint === "login") {
+    const email = addressEmail(b.email);
+    if (endpoint === "register") {
+      const name = b.name.trim();
+      if (name.length < 2) throw Error("Enter your full name.");
+      const result = await createUserWithEmailAndPassword(
+        auth,
+        email,
+        b.password,
+      );
+      await updateProfile(result.user, { displayName: name });
+    } else await signInWithEmailAndPassword(auth, email, b.password);
+    return { user: await profile(auth, db) };
+  }
+  if (endpoint === "logout") {
+    await signOut(auth);
+    return { user: null };
+  }
+  if (endpoint === "verify") return sendEmailVerification(auth.currentUser);
+  if (endpoint === "reset")
+    return sendPasswordResetEmail(auth, addressEmail(b.email));
+  const uid = auth.currentUser?.uid ?? "guest";
+  if (endpoint === "orders" && b) {
+    const { items, code, address, method, key } = b;
+    if (method !== "cod") throw Error("Choose cash on delivery.");
+    totals(items, code);
+    const shipping = Object.fromEntries(
+      Object.entries(address).map(([k, v]) => [k, v.trim()]),
+    );
+    shipping.email = addressEmail(address.email);
+    const id = "ST-" + key.replaceAll("-", "").slice(0, 32).toUpperCase();
+    const hash = await trackingKey(id, shipping.email);
+    const details = {
+      id,
+      created: serverTimestamp(),
+      code,
+      status: "Confirmed",
+      items: Object.fromEntries(
+        items.map(({ id, size, qty }) => [
+          id + "-" + size,
+          { id, size, qty, unit: price(id, size) },
+        ]),
+      ),
+    };
+    const path = "orders/" + hash;
+    try {
+      await set(ref(db, path), { uid, shipping, receipt: details });
+    } catch (error) {
+      const previous = (await get(ref(db, path + "/receipt"))).val();
+      if (previous?.id === id) return receipt(previous, shipping.email, hash);
+      throw error;
+    }
+    return receipt({ ...details, created: Date.now() }, shipping.email, hash);
+  }
+  if (endpoint === "orders") return ordersFrom(await get(owned(db, uid)));
+  if (endpoint === "track" || endpoint === "cancel") {
+    const key = await trackingKey(b.id, b.email);
+    const path = "orders/" + key + "/receipt";
+    const record = (await get(ref(db, path))).val();
+    if (!record || record.id !== b.id.trim().toUpperCase())
+      throw Error("Check your order number and checkout email.");
+    if (endpoint === "cancel") {
+      await set(ref(db, path + "/status"), "Cancelled");
+      record.status = "Cancelled";
+    }
+    return receipt(record, addressEmail(b.email), key);
+  }
+  if (endpoint === "contact") {
+    await set(push(ref(db, "messages")), {
+      name: b.name.trim(),
+      email: addressEmail(b.email),
+      message: b.message.trim(),
+      created: serverTimestamp(),
+    });
+    return { saved: true };
+  }
+  if (endpoint === "manage") {
+    const [orders, messages] = await Promise.all(
+      ["orders", "messages"].map((k) => get(ref(db, k))),
+    );
+    return { orders: ordersFrom(orders), messages: messagesFrom(messages) };
+  }
+  if (endpoint === "manage/status") {
+    if (!/^[a-f0-9]{64}$/.test(b.key)) throw Error("Invalid order.");
+    await set(ref(db, "orders/" + b.key + "/receipt/status"), b.status);
+    return { status: b.status };
+  }
+  throw Error("This operation is unavailable.");
+}
+export async function firebaseApi(endpoint, b) {
+  try {
+    return await execute(endpoint, b);
+  } catch (e) {
+    throw Error(friendly(e));
+  }
+}

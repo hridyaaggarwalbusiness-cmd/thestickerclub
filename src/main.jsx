@@ -65,7 +65,30 @@ function useSaved(key, initial) {
   }, [value]);
   return [value, set];
 }
+
+const hosted = import.meta.env.MODE === "firebase";
+const cloud = () => import("./firebase");
+function useSubscription(start, dependencies) {
+  useEffect(() => {
+    if (!hosted || !start) return;
+    let active = true,
+      release;
+    cloud()
+      .then((service) => start(service))
+      .then((stop) => {
+        if (!active) stop?.();
+        else release = stop;
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+      release?.();
+    };
+  }, dependencies);
+}
 async function api(endpoint, body) {
+  if (hosted) return (await cloud()).firebaseApi(endpoint, body);
+
   const res = await fetch(
     "/api/" + endpoint,
     body
@@ -855,8 +878,14 @@ function Order({ order, success = false }) {
     [error, set] = useState(""),
     [confirm, ask] = useState(false);
   const { save } = useStore();
+  useSubscription(
+    order.key
+      ? (service) => service.subscribe("receipt", order, update, set)
+      : null,
+    [order.id, order.email],
+  );
   useEffect(() => {
-    if (success)
+    if (success && !hosted)
       api("track", { id: order.id, email: order.email })
         .then(update)
         .catch(() => {});
@@ -913,6 +942,23 @@ function Order({ order, success = false }) {
   );
 }
 function Account() {
+  const [notice, notify] = useState("");
+  async function emailAction(action, form) {
+    notify("");
+    set("");
+    const email = form.elements.namedItem("email");
+    if (action === "reset" && !email.reportValidity()) return;
+    try {
+      await api(action, { email: email?.value });
+      notify(
+        action === "reset"
+          ? "If your account exists, check your inbox for a reset link."
+          : "Check your inbox to verify your email, then reload the shop.",
+      );
+    } catch (e) {
+      set(e.message);
+    }
+  }
   const { user, setUser } = useStore(),
     [reg, setReg] = useState(false),
     [error, set] = useState(""),
@@ -939,6 +985,15 @@ function Account() {
         <>
           <h2>Hi, {user.name}</h2>
           <p>{user.email}</p>
+          {hosted && !user.verified && (
+            <button
+              type="button"
+              className="textlink"
+              onClick={(e) => emailAction("verify", e.currentTarget.form)}
+            >
+              Verify email address
+            </button>
+          )}
           <a className="btn dark full" href="#/orders">
             My orders <Package />
           </a>
@@ -976,9 +1031,19 @@ function Account() {
           >
             {reg ? "Already registered? Sign in" : "Create an account"}
           </button>
+          {hosted && !reg && (
+            <button
+              type="button"
+              className="textlink"
+              onClick={(e) => emailAction("reset", e.currentTarget.form)}
+            >
+              Forgot password?
+            </button>
+          )}
         </>
       )}
       {error && <p className="error">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
       <a href="#/track" className="btn outline full">
         Track an order <Truck />
       </a>
@@ -989,8 +1054,14 @@ function Orders({ track }) {
   const { user, open } = useStore(),
     [items, set] = useState(null),
     [error, err] = useState("");
+  useSubscription(
+    !track && user
+      ? (service) => service.subscribe("orders", {}, set, err)
+      : null,
+    [user, track],
+  );
   useEffect(() => {
-    if (!track && user)
+    if (!hosted && !track && user)
       api("orders")
         .then(set)
         .catch((e) => err(e.message));
@@ -1022,7 +1093,8 @@ function Orders({ track }) {
         </button>
       ) : null}
       {error && <p className="error">{error}</p>}
-      {(user || track) && items?.map((o) => <Order key={o.id} order={o} />)}
+      {(user || track) &&
+        items?.map((o) => <Order key={o.key || o.id} order={o} />)}
       {items && !items.length && (
         <Empty title="No orders yet" text="Your orders will appear here." />
       )}
@@ -1224,12 +1296,18 @@ function Management() {
       err(ex.message);
     }
   }
+  useSubscription(
+    user?.manager
+      ? (service) => service.subscribe("manage", {}, setData, err)
+      : null,
+    [user],
+  );
   useEffect(() => {
-    if (user?.manager) load();
+    if (!hosted && user?.manager) load();
   }, [user]);
-  async function advance(id, status) {
+  async function advance(id, status, key) {
     try {
-      await api("manage/status", { id, status });
+      await api("manage/status", { id, status, key });
       await load();
     } catch (ex) {
       err(ex.message);
@@ -1282,7 +1360,7 @@ function Management() {
       {entries?.map((o) => {
         if (messages)
           return (
-            <div key={o.id} className="box order">
+            <div key={o.key || o.id} className="box order">
               <h3>{o.name}</h3>
               <small>{new Date(o.created).toLocaleString("en-IN")}</small>
               <a href={"mailto:" + encodeURIComponent(o.email)}>{o.email}</a>
@@ -1296,7 +1374,7 @@ function Management() {
             Shipped: "Delivered",
           }[o.status];
         return (
-          <div key={o.id} className="box order">
+          <div key={o.key || o.id} className="box order">
             <div className="row">
               <b>{o.id}</b>
               <span className="badge">{o.status}</span>
@@ -1317,7 +1395,7 @@ function Management() {
             {status && (
               <button
                 className="btn dark full"
-                onClick={() => advance(o.id, status)}
+                onClick={() => advance(o.id, status, o.key)}
               >
                 Mark as {status}
               </button>
@@ -1421,13 +1499,15 @@ function App() {
   try {
     slug = decodeURIComponent(raw);
   } catch {}
+  useSubscription((service) => service.watchSession(setUser), []);
   useEffect(() => {
-    api("me")
-      .then((r) => {
-        setUser(r.user);
-        setOnline(r.online);
-      })
-      .catch(() => {});
+    if (!hosted)
+      api("me")
+        .then((r) => {
+          setUser(r.user);
+          setOnline(r.online);
+        })
+        .catch(() => {});
     const change = () => {
       open("");
       window.scrollTo(0, 0);

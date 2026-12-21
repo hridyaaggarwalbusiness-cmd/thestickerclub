@@ -1724,3 +1724,10 @@ dialog::backdrop {
 .menuList details[open] {
   padding-bottom: 12px;
 }
+.order > .row > b {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.order .badge {
+  flex-shrink: 0;
+}

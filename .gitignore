@@ -32,3 +32,4 @@ library-files/
 .codex/
 .agents/
 .DS_Store
+gha-creds-*.json
