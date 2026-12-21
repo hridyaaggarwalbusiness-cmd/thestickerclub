@@ -1,0 +1,378 @@
+import express from "express";
+import { rateLimit } from "express-rate-limit";
+import helmet from "helmet";
+import Stripe from "stripe";
+import { scrypt, randomBytes, timingSafeEqual, createHash } from "node:crypto";
+import { promisify } from "node:util";
+import { sql, receipt } from "./db.js";
+import { totals, price } from "./src/catalog.js";
+const app = express(),
+  dev = process.argv.includes("--dev"),
+  port = Number(process.env.PORT || 3000);
+const { STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STORE_URL } = process.env;
+const stripe =
+  STRIPE_SECRET_KEY && STRIPE_WEBHOOK_SECRET && STORE_URL
+    ? new Stripe(STRIPE_SECRET_KEY)
+    : null;
+const token = () => randomBytes(32).toString("hex");
+const digest = (value) => createHash("sha256").update(value).digest("hex");
+const failure = (message, status = 400) => {
+  throw Object.assign(new Error(message), { status });
+};
+const clean = (value, max = 120, min = 2) => {
+  if (
+    typeof value !== "string" ||
+    value.trim().length < min ||
+    value.length > max
+  )
+    failure("Please check the required fields.");
+  return value.trim();
+};
+function email(value) {
+  const addr = clean(value).toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr))
+    failure("Enter a valid email address.");
+  return addr;
+}
+app.use(
+  helmet({
+    contentSecurityPolicy: dev
+      ? false
+      : { directives: { "frame-ancestors": null } },
+    frameguard: false,
+    strictTransportSecurity: false,
+  }),
+);
+if (process.env.PROXY_HOPS)
+  app.set("trust proxy", Number(process.env.PROXY_HOPS));
+const getOrder = (id) => sql("SELECT * FROM orders WHERE id=?").get(id);
+function settle(session) {
+  const row = sql("SELECT * FROM orders WHERE stripe=?").get(session.id);
+  if (
+    !row ||
+    session.payment_status !== "paid" ||
+    session.currency !== "inr" ||
+    session.amount_total !== JSON.parse(row.bill).total * 100
+  )
+    failure("Payment is not confirmed. Please contact support.");
+  sql(
+    "UPDATE orders SET status='Confirmed' WHERE id=? AND status='Pending payment'",
+  ).run(row.id);
+  return receipt(getOrder(row.id));
+}
+app.post(
+  "/api/stripe/webhook",
+  express.raw({ type: "application/json" }),
+  (req, res) => {
+    if (!stripe) return res.sendStatus(404);
+    let event;
+    try {
+      event = stripe.webhooks.constructEvent(
+        req.body,
+        req.headers["stripe-signature"],
+        STRIPE_WEBHOOK_SECRET,
+      );
+    } catch {
+      return res.sendStatus(400);
+    }
+    if (
+      [
+        "checkout.session.completed",
+        "checkout.session.async_payment_succeeded",
+      ].includes(event.type) &&
+      event.data.object.payment_status === "paid"
+    )
+      settle(event.data.object);
+    res.sendStatus(200);
+  },
+);
+const limit = (max) =>
+  rateLimit({
+    windowMs: 900000,
+    limit: max,
+    standardHeaders: "draft-8",
+    legacyHeaders: false,
+    message: { error: "Too many attempts. Please wait a few minutes." },
+  });
+app.use(
+  "/api",
+  express.json({ limit: "32kb" }),
+  limit(500),
+  (req, res, next) => {
+    res.set("Cache-Control", "no-store");
+    if (
+      req.method === "POST" &&
+      (!req.is("application/json") ||
+        !req.body ||
+        req.get("sec-fetch-site") === "cross-site")
+    )
+      failure("Invalid request.");
+    const cookie = req
+      .get("cookie")
+      ?.match(/(?:^|;\s*)stick_session=([0-9a-f]{64})/)?.[1];
+    req.sid = digest(cookie || "");
+    req.user =
+      sql(
+        "SELECT users.id,name,email FROM users JOIN sessions ON uid=users.id WHERE token=? AND expires>?",
+      ).get(req.sid, Date.now()) || null;
+    if (req.user)
+      req.user.manager = !!sql("SELECT uid FROM managers WHERE uid=?").get(
+        req.user.id,
+      );
+    next();
+  },
+);
+app.get("/api/me", (req, res) =>
+  res.json({ user: req.user, online: Boolean(stripe) }),
+);
+const hash = (pass, salt) =>
+  promisify(scrypt)(pass, salt, 64, { N: 32768, maxmem: 64 * 1024 ** 2 });
+app.post(["/api/login", "/api/register"], limit(25), async (req, res) => {
+  const reg = req.path.endsWith("register"),
+    addr = email(req.body.email),
+    pass = req.body.password;
+  if (typeof pass !== "string" || pass.length < 8 || pass.length > 120)
+    failure("Use a password of 8–120 characters.");
+  const row = sql("SELECT * FROM users WHERE email=?").get(addr);
+  const salt = row?.salt || token();
+  const key = await hash(pass, salt);
+  if (reg) {
+    const result = sql(
+      "INSERT OR IGNORE INTO users(name,email,salt,hash) VALUES(?,?,?,?)",
+    ).run(clean(req.body.name), addr, salt, key.toString("hex"));
+    if (!result.changes)
+      failure("This email is already registered. Please sign in.");
+  } else if (!row || !timingSafeEqual(key, Buffer.from(row.hash, "hex")))
+    failure("Email or password is incorrect.", 401);
+  const user = sql("SELECT id,name,email FROM users WHERE email=?").get(addr);
+  user.manager = !!sql("SELECT uid FROM managers WHERE uid=?").get(user.id);
+  const session = token(),
+    maxAge = 30 * 86400000;
+  sql("DELETE FROM sessions WHERE expires<? OR token=?").run(
+    Date.now(),
+    req.sid,
+  );
+  sql("INSERT INTO sessions VALUES(?,?,?)").run(
+    digest(session),
+    user.id,
+    Date.now() + maxAge,
+  );
+  res
+    .cookie("stick_session", session, {
+      httpOnly: true,
+      sameSite: "lax",
+      secure:
+        req.secure ||
+        req.get("x-forwarded-proto") === "https" ||
+        STORE_URL?.startsWith("https://"),
+      maxAge,
+    })
+    .json({ user });
+});
+app.post("/api/logout", (req, res) => {
+  sql("DELETE FROM sessions WHERE token=?").run(req.sid);
+  res.clearCookie("stick_session").json({ user: null });
+});
+app.post("/api/contact", limit(15), (req, res) => {
+  const b = req.body;
+  sql("INSERT INTO messages(name,email,message,created) VALUES(?,?,?,?)").run(
+    clean(b.name),
+    email(b.email),
+    clean(b.message, 2500, 5),
+    new Date().toISOString(),
+  );
+  res.json({ saved: true });
+});
+app.post("/api/orders", limit(40), async (req, res) => {
+  const { address: a, method, key, items, code } = req.body;
+  if (
+    !a ||
+    !["cod", "stripe"].includes(method) ||
+    (method === "stripe" && !stripe) ||
+    typeof key !== "string" ||
+    !/^[a-f0-9-]{36}$/i.test(key)
+  )
+    failure("Invalid checkout request.");
+  const addr = email(a.email);
+  const shipping = {
+    name: clean(a.name),
+    email: addr,
+    address: clean(a.address, 240),
+    city: clean(a.city),
+    state: clean(a.state),
+    pin: clean(a.pin, 6, 6),
+    phone: clean(a.phone, 14, 10),
+  };
+  if (
+    !/^[1-9]\d{5}$/.test(shipping.pin) ||
+    !/^(?:\+91 ?)?[6-9]\d{9}$/.test(shipping.phone)
+  )
+    failure("Check your mobile number and PIN code.");
+  let bill;
+  try {
+    bill = totals(items, code);
+  } catch (ex) {
+    failure(ex.message);
+  }
+  const lines = items.map(({ id, size, qty }) => ({
+    id,
+    size,
+    qty,
+    unit: price(id, size),
+  }));
+  const ref = digest(
+    JSON.stringify([key, method, lines, bill, shipping, req.user?.id]),
+  );
+  let row = sql("SELECT * FROM orders WHERE ref=?").get(ref);
+  if (!row) {
+    const id = "ST-" + randomBytes(6).toString("hex").toUpperCase();
+    sql(
+      "INSERT INTO orders(id,ref,uid,email,shipping,items,bill,method,status,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+    ).run(
+      id,
+      ref,
+      req.user?.id ?? null,
+      addr,
+      JSON.stringify(shipping),
+      JSON.stringify(lines),
+      JSON.stringify(bill),
+      method,
+      method === "cod" ? "Confirmed" : "Pending payment",
+      new Date().toISOString(),
+    );
+    row = getOrder(id);
+  }
+  if (row.status !== "Pending payment") return res.json(receipt(row));
+  const session = await stripe.checkout.sessions.create(
+    {
+      mode: "payment",
+      customer_email: addr,
+      client_reference_id: row.id,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: "inr",
+            unit_amount: bill.total * 100,
+            product_data: { name: "Stickerly order " + row.id },
+          },
+        },
+      ],
+      success_url: STORE_URL + "/?session_id={CHECKOUT_SESSION_ID}#/paid",
+      cancel_url: STORE_URL + "/#/checkout",
+    },
+    { idempotencyKey: ref },
+  );
+  sql("UPDATE orders SET stripe=? WHERE id=?").run(session.id, row.id);
+  res.json({ url: session.url });
+});
+app.post("/api/payment", limit(40), async (req, res) => {
+  if (!stripe) failure("Online payment is unavailable.");
+  res.json(
+    settle(
+      await stripe.checkout.sessions.retrieve(clean(req.body.session, 256)),
+    ),
+  );
+});
+app.get("/api/orders", (req, res) => {
+  if (!req.user) failure("Sign in to see orders.", 401);
+  res.json(
+    sql(
+      "SELECT * FROM orders WHERE uid=? AND status!='Pending payment' ORDER BY created DESC",
+    )
+      .all(req.user.id)
+      .map(receipt),
+  );
+});
+app.post(["/api/track", "/api/cancel"], limit(60), (req, res) => {
+  const row = getOrder(clean(req.body.id).toUpperCase());
+  if (
+    !row ||
+    row.email !== email(req.body.email) ||
+    row.status === "Pending payment"
+  )
+    failure("No matching order. Check your order number and email.", 404);
+  if (req.path.endsWith("cancel")) {
+    const r = sql(
+      "UPDATE orders SET status='Cancelled' WHERE id=? AND method='cod' AND status='Confirmed'",
+    ).run(row.id);
+    if (!r.changes && row.status !== "Cancelled")
+      failure(
+        "This order can no longer be cancelled online. Please contact support.",
+      );
+  }
+  res.json(receipt(getOrder(row.id)));
+});
+app.use("/api/manage", (req, res, next) => {
+  if (!req.user?.manager) failure("Manager permission required.", 403);
+  next();
+});
+app.get("/api/manage", (req, res) => {
+  const orders = sql(
+    "SELECT * FROM orders WHERE status!='Pending payment' ORDER BY created DESC",
+  )
+    .all()
+    .map((row) => ({ ...receipt(row), shipping: JSON.parse(row.shipping) }));
+  res.json({
+    orders,
+    messages: sql("SELECT * FROM messages ORDER BY created DESC").all(),
+  });
+});
+app.post("/api/manage/status", (req, res) => {
+  const { id, status } = req.body;
+  const row = getOrder(clean(id));
+  if (!row || typeof status !== "string") failure("Invalid order.");
+  const next = {
+    Confirmed: "Packing",
+    Packing: "Shipped",
+    Shipped: "Delivered",
+  };
+  if (!next[row.status] || next[row.status] !== status)
+    failure("Order status changed. Refresh your order list.");
+  const result = sql("UPDATE orders SET status=? WHERE id=? AND status=?").run(
+    status,
+    id,
+    row.status,
+  );
+  if (result.changes !== 1)
+    failure("Order status changed. Refresh your order list.");
+  res.json({ status });
+});
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+app.use((err, req, res, next) => {
+  const status = err.status >= 400 && err.status < 500 ? err.status : 500;
+  if (status === 500) console.error(err.name, err.code || "Request failed");
+  res
+    .status(status)
+    .json({
+      error:
+        status === 500
+          ? "Could not complete this request. Please try again."
+          : err.type
+            ? "Invalid input"
+            : err.message,
+    });
+});
+if (dev) {
+  const { createServer } = await import("vite");
+  const vite = await createServer({
+    server: {
+      middlewareMode: true,
+      fs: {
+        deny: [
+          ".env",
+          ".env.*",
+          "**/*.{crt,pem}",
+          "**/.git/**",
+          "**/data/**",
+          "**/*.sqlite*",
+          "**/work/**",
+        ],
+      },
+    },
+  });
+  app.use(vite.middlewares);
+} else app.use(express.static("dist"));
+app.listen(port, "0.0.0.0", () =>
+  console.log("Stickerly listening on " + port),
+);
