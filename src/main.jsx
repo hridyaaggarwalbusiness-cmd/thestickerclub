@@ -54,7 +54,7 @@ import {
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
 const adminLink = hosted
-  ? "https://stickkerclub-admin.web.app/"
+  ? "https://stickkerclub-admin.web.app/?live"
   : "/admin.html";
 function useOffer() {
   const { savedCode: code, setCode } = useStore();

@@ -46,7 +46,14 @@ import {
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/fraunces/full.css";
-import { Artwork, hosted, api, useSubscription, useConfig } from "./bridge";
+import { sampleStore } from "./sampleStore.js";
+import {
+  Artwork as LiveArtwork,
+  hosted,
+  api,
+  useSubscription,
+  useConfig,
+} from "./bridge";
 import {
   catalog,
   categories,
@@ -232,7 +239,7 @@ function Field({ title, ...props }) {
   );
 }
 function Modal({ title, children }) {
-  const { close } = useAdmin(),
+  const { close, sandbox } = useAdmin(),
     ref = useRef();
   useEffect(() => {
     const el = ref.current;
@@ -251,7 +258,10 @@ function Modal({ title, children }) {
     >
       <section>
         <div className="panelHead">
-          <h2>{title}</h2>
+          <h2>
+            {title}
+            {sandbox && <small>Preview · sample data</small>}
+          </h2>
           <Icon icon={X} label="Close" onClick={close} />
         </div>
         {children}
@@ -375,6 +385,42 @@ function Gate({ user, setUser }) {
     </div>
   );
 }
+// The public preview is a separate, in-memory workspace. Only App can mount
+// the live Firebase listeners, after checking a manager's authenticated session.
+const previewUntil = Date.parse("2026-12-22T22:00:00Z");
+const params = new URLSearchParams(location.search);
+const preview = hosted
+  ? !params.has("live") && Date.now() < previewUntil
+  : params.has("preview");
+const liveLink = location.pathname + "?live";
+function Artwork({ src, ...props }) {
+  const { sandbox } = useAdmin();
+  if (!sandbox) return <LiveArtwork src={src} {...props} />;
+  return <img src={sandbox.artwork.get(src) || src} {...props} />;
+}
+function Preview() {
+  const [sandbox] = useState(() => sampleStore());
+  const [data, set] = useState(sandbox.data);
+  useEffect(() => {
+    if (!hosted) return;
+    const t = setTimeout(
+      () => location.replace(liveLink),
+      Math.min(2147483647, Math.max(0, previewUntil - Date.now())),
+    );
+    return () => clearTimeout(t);
+  }, []);
+  return (
+    <Workspace
+      user={{ name: "Preview" }}
+      sandbox={sandbox}
+      data={data}
+      connected={true}
+      revision={1}
+      logout={() => location.assign(liveLink)}
+      commit={(path, body) => set(sandbox.apply(path, body))}
+    />
+  );
+}
 function App() {
   const [user, set] = useState(undefined);
   useSubscription((s) => s.watchSession(set), []);
@@ -394,26 +440,11 @@ function App() {
 }
 function Admin({ user, logout }) {
   const revision = useConfig(),
-    [page, change] = useState(route),
-    [menu, expand] = useState(false),
-    [modal, open] = useState(null),
     [data, set] = useState(null),
-    [error, fail] = useState(""),
-    [notice, say] = useState(""),
-    [busy, wait] = useState(false),
-    [query, search] = useState(""),
-    [preset, filter] = useState("All statuses"),
-    previous = useRef(null);
+    [error, fail] = useState("");
   const [connected, online] = useState(!hosted);
   useSubscription((s) => s.connection(online), []);
   function accept(d) {
-    if (
-      previous.current &&
-      d.orders[0] &&
-      previous.current !== keyOf(d.orders[0])
-    )
-      say("New order from " + d.orders[0].shipping.name);
-    previous.current = d.orders[0] ? keyOf(d.orders[0]) : "empty";
     set(d);
     fail("");
   }
@@ -439,6 +470,45 @@ function Admin({ user, logout }) {
       return () => clearInterval(timer);
     }
   }, []);
+  async function commit(path, body) {
+    const out = await api("manage/" + path, body);
+    if (path === "config") {
+      configure(out);
+      window.dispatchEvent(new Event("config-saved"));
+    }
+    if (!hosted) await reload();
+  }
+  return (
+    <Workspace
+      {...{ user, logout, revision, data, error, connected, commit }}
+    />
+  );
+}
+function Workspace({
+  user,
+  logout,
+  revision,
+  data,
+  error,
+  connected,
+  commit,
+  sandbox,
+}) {
+  const [page, change] = useState(route),
+    [menu, expand] = useState(false),
+    [modal, open] = useState(null),
+    [notice, say] = useState(""),
+    [busy, wait] = useState(false),
+    [query, search] = useState(""),
+    [preset, filter] = useState("All statuses"),
+    previous = useRef(null);
+  useEffect(() => {
+    if (!data) return;
+    const latest = data.orders[0];
+    if (previous.current && latest && previous.current !== keyOf(latest))
+      say("New order from " + latest.shipping.name);
+    previous.current = latest ? keyOf(latest) : "empty";
+  }, [data]);
   useEffect(() => {
     const update = () => {
       change(route());
@@ -472,12 +542,7 @@ function Admin({ user, logout }) {
     }
     wait(true);
     try {
-      const out = await api("manage/" + path, body);
-      if (path === "config") {
-        configure(out);
-        window.dispatchEvent(new Event("config-saved"));
-      }
-      if (!hosted) await reload();
+      await commit(path, body);
       if (dismiss) close();
       say(message);
       return true;
@@ -493,6 +558,7 @@ function Admin({ user, logout }) {
   return (
     <C.Provider
       value={{
+        sandbox,
         orders,
         messages,
         open,
@@ -548,12 +614,26 @@ function Admin({ user, logout }) {
             <i>{initials(user.name)}</i>
             <span>
               {user.name}
-              <small>Store manager</small>
+              <small>{sandbox ? "Sample data" : "Store manager"}</small>
             </span>
-            <Icon icon={LogOut} label="Sign out" onClick={logout} />
+            <Icon
+              icon={LogOut}
+              label={sandbox ? "Exit preview" : "Sign out"}
+              onClick={logout}
+            />
           </div>
         </aside>
         <main>
+          {sandbox && (
+            <div className="demoNotice">
+              <span>
+                <b>Admin preview</b> · Sample data only. Refresh to reset.
+              </span>
+              <a href={liveLink}>
+                Sign in <ArrowRight />
+              </a>
+            </div>
+          )}
           <header>
             <Icon label="Menu" icon={Menu} onClick={() => expand(true)} />
             <span className="crumb">
@@ -605,14 +685,18 @@ function Admin({ user, logout }) {
                 </div>
               )}
             </div>
-            <span className={"sync" + (error || !connected ? " offline" : "")}>
-              <i />
-              {error || (data && !connected)
-                ? "Offline"
-                : data
-                  ? "Connected"
-                  : "Connecting"}
-            </span>
+            {!sandbox && (
+              <span
+                className={"sync" + (error || !connected ? " offline" : "")}
+              >
+                <i />
+                {error || (data && !connected)
+                  ? "Offline"
+                  : data
+                    ? "Connected"
+                    : "Connecting"}
+              </span>
+            )}
             <Icon icon={Mail} label="Open inbox" onClick={() => go("Inbox")} />
           </header>
           <div className="content" key={page}>
@@ -1981,4 +2065,6 @@ function Messages() {
     </>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  preview ? <Preview /> : <App />,
+);
