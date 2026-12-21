@@ -2,6 +2,7 @@ import { initializeApp } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
   getAuth,
+  signInAnonymously,
   signOut,
   signInWithEmailAndPassword,
   updateProfile,
@@ -193,7 +194,8 @@ async function execute(endpoint, b) {
   if (endpoint === "verify") return sendEmailVerification(auth.currentUser);
   if (endpoint === "reset")
     return sendPasswordResetEmail(auth, addressEmail(b.email));
-  const uid = auth.currentUser?.uid ?? "guest";
+  if (!auth.currentUser) await signInAnonymously(auth);
+  const uid = auth.currentUser.uid;
   if (endpoint === "orders" && b) {
     const { items, code, address, method, key } = b;
     if (method !== "cod") throw Error("Choose cash on delivery.");
