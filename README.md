@@ -18,7 +18,7 @@ Open http://localhost:3000. The same server hosts the API and frontend. Use `npm
 
 | Location | Purpose |
 | --- | --- |
-| `src/main.jsx`, `src/art.jsx`, `src/style.css` | Storefront, account, checkout and management screens |
+| `src/main.jsx`, `src/art.jsx`, `src/style.css`, `src/shop.css` | Storefront, account, checkout and management screens |
 | `src/catalog.js`, `public/stickers/` | Catalog, shared prices, shipping rules and artwork |
 | `server.js`, `db.js`, `manage.js` | API, local database and manager access |
 | `tests/store.test.js` | Automated catalog and API tests |

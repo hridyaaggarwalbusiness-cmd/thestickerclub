@@ -17,14 +17,6 @@ import {
   ChevronRight,
   ArrowUp,
   ArrowDownWideNarrow,
-  Cat,
-  Gamepad2,
-  Orbit,
-  Quote,
-  Trees,
-  Flame,
-  LayoutGrid,
-  Crown,
   TicketPercent,
   ArrowRight,
   Plus,
@@ -38,12 +30,13 @@ import {
   Layers,
   Package,
   ZoomIn,
+  ZoomOut,
   SlidersHorizontal,
   ArrowLeft,
   LockKeyhole,
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
-import "@fontsource/anton/latin-400.css";
+import "@fontsource-variable/fraunces/full.css";
 import "./style.css";
 import "./shop.css";
 import {
@@ -55,7 +48,7 @@ import {
   price,
   totals,
 } from "./catalog";
-import { Star, Logo, Hero, shop, Rays } from "./art";
+import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 const ctx = createContext();
 const useStore = () => useContext(ctx);
 const money = (n) => "₹" + n.toLocaleString("en-IN");
@@ -132,28 +125,30 @@ function Announcement() {
   const { code, setCode } = useStore();
   return (
     <div className="announcement">
-      <span>
-        <Truck size={16} />
-        Free shipping on orders ₹499+
-      </span>
-      <Star />
-      <button
-        onClick={() => setCode(code ? "" : "STICK15")}
-        aria-pressed={!!code}
-        title={code ? "Remove discount" : "Apply discount at checkout"}
-      >
-        {code ? (
-          <>
-            <Check size={16} />
-            15% off applied · Undo
-          </>
-        ) : (
-          <>
-            Get 15% off with <b>STICK15</b>
-            <TicketPercent size={16} />
-          </>
-        )}
-      </button>
+      <div className="wrap">
+        <span>
+          <Truck size={16} />
+          Free shipping on orders ₹499+
+        </span>
+        <a href="#/track">Track Order</a>
+        <button
+          onClick={() => setCode(code ? "" : "STICK15")}
+          aria-pressed={!!code}
+          title={code ? "Remove discount" : "Apply discount at checkout"}
+        >
+          {code ? (
+            <>
+              <Check size={16} />
+              15% off applied · Undo
+            </>
+          ) : (
+            <>
+              Get 15% off with <b>STICK15</b>
+              <TicketPercent size={16} />
+            </>
+          )}
+        </button>
+      </div>
     </div>
   );
 }
@@ -174,7 +169,7 @@ function SearchField({ mobile = false }) {
         type="search"
         autoFocus={mobile}
         aria-label="Search stickers"
-        placeholder="Search stickers..."
+        placeholder="Search stickers"
         value={q}
         onChange={(e) => searchCatalog(e.target.value)}
       />
@@ -215,9 +210,13 @@ function Header() {
           />
           <Logo />
           <nav ref={ref}>
+            <a href="#/" className={!page ? "active" : ""}>
+              Home
+            </a>
             {["Shop", "Collections"].map((title, i) => (
               <div className="dropdown" key={title}>
                 <button
+                  className={page === "shop" && i === 0 ? "active" : ""}
                   aria-expanded={drop === title}
                   onClick={() => setDrop(drop === title ? "" : title)}
                 >
@@ -239,10 +238,10 @@ function Header() {
               </div>
             ))}
             <a className={page === "about" ? "active" : ""} href="#/about">
-              Our Story
+              About
             </a>
-            <a className={page === "track" ? "active" : ""} href="#/track">
-              Track Order
+            <a className={page === "contact" ? "active" : ""} href="#/contact">
+              Contact
             </a>
           </nav>
           <div className="actions">
@@ -301,46 +300,23 @@ function Favorite({ id }) {
     />
   );
 }
-const swatches = {
-  tiger: "#f6d9b8",
-  wave: "#d5e6ef",
-  cat: "#f9e4ac",
-  moth: "#e4ddef",
-  gt: "#d3e1cc",
-  koi: "#f8d7cc",
-  phones: "#e5e4d9",
-  astro: "#dae3f8",
-  tree: "#e1e6d2",
-  vibes: "#f7dea9",
-  calico: "#f4dcd1",
-  game: "#d7e6eb",
-  sunset: "#ead9ef",
-  smile: "#f5e7be",
-  shoes: "#d3e5dc",
-  ramen: "#f1d4c6",
-  ghost: "#ecd9df",
-  mountain: "#f8e0be",
-  console: "#ddd8ef",
-  sunflower: "#dde7ca",
-  frog: "#dce9c8",
-  dream: "#f3e1b9",
-  moon: "#edd8e7",
-  chill: "#f6d4bc",
-};
-const displayOrder = Object.keys(swatches);
+const displayOrder = [
+  "cat",
+  "wave",
+  "vibes",
+  "astro",
+  "koi",
+  "phones",
+  "game",
+  "moth",
+  "tiger",
+  "smile",
+  "gt",
+  "tree",
+];
 const featured = [
   ...displayOrder.map(find).filter(Boolean),
   ...products.filter((p) => !displayOrder.includes(p.id)),
-];
-const categoryIcons = [
-  LayoutGrid,
-  Flame,
-  Cat,
-  Gamepad2,
-  Orbit,
-  Quote,
-  Trees,
-  Crown,
 ];
 function Card({ p }) {
   const { inspect, add, cart, setCart, open } = useStore();
@@ -357,7 +333,7 @@ function Card({ p }) {
     );
   }
   return (
-    <article className="card" style={{ "--swatch": swatches[p.id] }}>
+    <article className="card">
       <div className="cardArt">
         <button
           className="inspect"
@@ -371,6 +347,10 @@ function Card({ p }) {
             alt={p.name + " sticker"}
           />
         </button>
+        {p.tags.includes("Bestsellers") &&
+          ["cat", "astro", "moth"].includes(p.id) && (
+            <span className="bestseller">Bestseller</span>
+          )}
         <Favorite id={p.id} />
       </div>
       <div className="cardInfo">
@@ -429,11 +409,48 @@ function Card({ p }) {
     </article>
   );
 }
-function Grid({ items }) {
+
+function ClubOffer() {
+  const { code, setCode } = useStore();
+  return (
+    <aside className="clubOffer">
+      <img src="/club-box.webp" alt="" loading="lazy" />
+      <div>
+        <h3>
+          Get <em>15% off</em>
+        </h3>
+        <p>
+          Save on your order with code <b>STICK15</b>
+        </p>
+        <button
+          className="btn gold"
+          aria-pressed={!!code}
+          onClick={() => setCode(code ? "" : "STICK15")}
+        >
+          {code ? (
+            <>
+              <Check />
+              Applied · Undo
+            </>
+          ) : (
+            <>
+              Apply offer
+              <ArrowRight />
+            </>
+          )}
+        </button>
+      </div>
+    </aside>
+  );
+}
+function Grid({ items, offer = false }) {
   return (
     <div className="grid">
-      {items.map((p) => (
-        <Card key={p.id} p={p} />
+      {items.map((p, i) => (
+        <React.Fragment key={p.id}>
+          {offer && i === 12 && <ClubOffer />}
+          <Card p={p} />
+        </React.Fragment>
       ))}
     </div>
   );
@@ -459,7 +476,7 @@ function SortMenu({ value, onChange }) {
   );
 }
 function Home() {
-  const { q, tag, browse, searchCatalog, wish, resetId } = useStore();
+  const { q, tag, browse, searchCatalog, wish, resetId, inspect } = useStore();
   const [sort, sortBy] = useState("Featured"),
     [range, filter] = useState("All prices"),
     [expand, toggle] = useState(false),
@@ -501,38 +518,14 @@ function Home() {
     );
   return (
     <>
-      <Hero />
+      <Hero inspect={inspect} />
       <section
         id="stickers"
         className="store wrap"
         aria-labelledby="store-title"
       >
-        <div className="shopHeading">
-          <div className="titleGroup">
-            <h2 id="store-title">
-              Shop stickers
-              <Rays />
-            </h2>
-            <span aria-live="polite">
-              {items.length} {items.length === 1 ? "design" : "designs"}
-            </span>
-          </div>
-          <div className="controls">
-            <button
-              className={"refine " + (filtered ? "applied" : "")}
-              aria-expanded={expand}
-              aria-controls="more-filters"
-              onClick={() => toggle(!expand)}
-            >
-              <SlidersHorizontal size={17} />
-              Filters{filtered ? " •" : ""}
-            </button>
-            <SortMenu value={sort} onChange={sortBy} />
-          </div>
-        </div>
         <div className="facets" aria-label="Sticker categories">
           {["", ...categories].map((c, i) => {
-            const Mark = categoryIcons[i];
             return (
               <button
                 key={c}
@@ -542,11 +535,37 @@ function Home() {
                   else browse(c === tag ? "" : c, q);
                 }}
               >
-                <Mark />
+                <CategoryIcon index={i} />
                 {c || "All"}
               </button>
             );
           })}
+        </div>
+
+        <div className="shopHeading">
+          <button
+            className={"refine " + (filtered ? "applied" : "")}
+            aria-label="Filters"
+            aria-controls="more-filters"
+            aria-expanded={expand}
+            onClick={() => toggle(!expand)}
+          >
+            <SlidersHorizontal size={17} />
+            <span>Filters</span>
+            {filtered ? " •" : ""}
+          </button>
+          <div className="titleGroup">
+            <h2 id="store-title">
+              <img width="23" height="19" src="/mark.svg" alt="" />
+              {q
+                ? "Search results"
+                : tag || (saved ? "Wishlist" : "All Stickers")}
+            </h2>
+            <span className="srOnly" aria-live="polite">
+              {items.length} {items.length === 1 ? "design" : "designs"}
+            </span>
+          </div>
+          <SortMenu value={sort} onChange={sortBy} />
         </div>
         <div id="more-filters" hidden={!expand} className="extraFilters">
           <label>
@@ -609,7 +628,10 @@ function Home() {
           </div>
         )}
         {items.length ? (
-          <Grid items={items} />
+          <Grid
+            items={items}
+            offer={!q && !tag && !filtered && sort === "Featured"}
+          />
         ) : (
           <div className="empty">
             <h2>No matches</h2>
@@ -672,10 +694,64 @@ function Qty({ qty, set }) {
     </div>
   );
 }
+
+const mockups = [
+  ["Sticker", ""],
+  ["Laptop", "/desk.webp"],
+  ["Bottle", "/flask.webp"],
+];
+function Gallery({ p, size }) {
+  const [view, setView] = useState(0),
+    [zoomed, zoom] = useState(false);
+  return (
+    <div className="gallery">
+      <div className="views">
+        {mockups.map(([name, file], i) => (
+          <button
+            key={name}
+            aria-label={name + " view"}
+            title={name + " view"}
+            aria-pressed={i === view}
+            onClick={() => {
+              setView(i);
+              zoom(false);
+            }}
+          >
+            <img src={file || p.img} alt="" />
+            {file && <img src={p.img} className="miniDecal" alt="" />}
+          </button>
+        ))}
+      </div>
+      <div className={"productArt" + (zoomed ? " magnified" : "")}>
+        <Favorite id={p.id} />
+        <button
+          className="zoom"
+          onClick={() => zoom(!zoomed)}
+          aria-label={zoomed ? "Zoom out" : "Zoom sticker"}
+        >
+          <span className={"mockup scene" + view} style={{ "--size": size }}>
+            {view > 0 && (
+              <img className="surface" src={mockups[view][1]} alt="" />
+            )}
+            <img className="decal" src={p.img} alt={p.name} />
+          </span>
+          {view > 0 && <small>Placement preview</small>}
+          {zoomed ? <ZoomOut /> : <ZoomIn />}
+        </button>
+      </div>
+      <div className="deliveryNote">
+        <Truck aria-hidden="true" />
+        <div>
+          <b>Delivery across India</b>
+          <small>5–8 business days · Free on ₹499+</small>
+        </div>
+      </div>
+    </div>
+  );
+}
 function Details({ p, popup = false, startSize = 7 }) {
-  const { add, open } = useStore(),
+  const { add } = useStore(),
     [size, set] = useState(startSize),
-    [zoomed, zoom] = useState(false),
     [qty, change] = useState(1);
   return (
     <>
@@ -686,20 +762,7 @@ function Details({ p, popup = false, startSize = 7 }) {
           </div>
         )}
         <div className="split">
-          <div
-            className={"productArt" + (zoomed ? " magnified" : "")}
-            style={{ "--swatch": swatches[p.id] }}
-          >
-            <Favorite id={p.id} />
-            <button
-              className="zoom"
-              onClick={() => (popup ? zoom(!zoomed) : open("Preview"))}
-              aria-label={zoomed ? "Zoom out" : "Zoom sticker"}
-            >
-              <img src={p.img} alt={p.name} />
-              <ZoomIn />
-            </button>
-          </div>
+          <Gallery p={p} size={size} key={p.id} />
           <div className="details">
             {p.tags.includes("Premium") && (
               <span className="badge">Premium Collection</span>
@@ -745,7 +808,7 @@ function Details({ p, popup = false, startSize = 7 }) {
               </button>
             </div>
             <button
-              className="btn dark full"
+              className="btn outline full"
               onClick={() => add(p.id, size, qty, true)}
             >
               Buy Now <ArrowRight />
@@ -852,6 +915,12 @@ function Cart() {
           ? "Add " + money(499 - bill.subtotal) + " for free shipping"
           : "You’ve unlocked free shipping!"}
       </div>
+      <progress
+        className="deliveryProgress"
+        aria-label="Free delivery progress"
+        max="499"
+        value={Math.min(bill.subtotal, 499)}
+      />
       <Lines items={cart} edit />
       <div className="cartEnd">
         <Amounts bill={bill} />
@@ -988,7 +1057,7 @@ function Checkout() {
               <Field key={f[0]} field={f} value={user?.[f[0]]} />
             ))}
           </div>
-          <small>We currently deliver within India.</small>
+          <small>Delivery within India in 5–8 business days.</small>
           <h3>Payment method</h3>
           <label className="payment">
             <input type="radio" defaultChecked value="cod" name="method" />
@@ -1368,7 +1437,7 @@ function Information({ page }) {
   );
 }
 function Drawer() {
-  const { panel, open, wish, cart, slug, selection } = useStore(),
+  const { panel, open, wish, cart, selection } = useStore(),
     ref = useRef(null);
   useEffect(() => {
     let el = ref.current;
@@ -1383,13 +1452,7 @@ function Drawer() {
   return (
     <dialog
       aria-label={panel}
-      className={
-        panel === "Preview"
-          ? "preview"
-          : panel === "Quick look"
-            ? "quickLook"
-            : ""
-      }
+      className={panel === "Quick look" ? "quickLook" : ""}
       ref={ref}
       onCancel={() => open("")}
       onClick={(e) => {
@@ -1445,8 +1508,6 @@ function Drawer() {
           )
         ) : panel === "Quick look" ? (
           <Details p={find(selection.id)} startSize={selection.size} popup />
-        ) : panel === "Preview" ? (
-          <img src={find(slug)?.img} alt="Sticker preview" />
         ) : (
           <Account />
         )}

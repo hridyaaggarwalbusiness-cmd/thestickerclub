@@ -50,6 +50,27 @@ try {
       width,
     );
     const initialDocument = await page.evaluateHandle(() => document);
+
+    const gallery = page.locator("dialog .gallery");
+    await page.getByLabel("Explore Cool Cat").click();
+    await gallery.getByLabel("Laptop view").click();
+    const decal = gallery.locator(".decal");
+    const originalWidth = (await decal.boundingBox()).width;
+    await page.getByRole("button", { name: "10 cm", exact: true }).click();
+    assert.ok((await decal.boundingBox()).width > originalWidth);
+    await gallery.getByLabel("Bottle view").click();
+    await gallery.getByLabel("Zoom sticker").click();
+    await gallery.getByLabel("Zoom out").click();
+    await page.keyboard.press("Escape");
+    await gallery.waitFor({ state: "hidden" });
+    await page
+      .getByRole("button", { name: "Apply offer", exact: true })
+      .click();
+    const offer = page.locator(".announcement button");
+    assert.equal(await offer.getAttribute("aria-pressed"), "true");
+    await offer.click();
+    assert.equal(await offer.getAttribute("aria-pressed"), "false");
+    await page.locator(".slogan a").click();
     const filters = page.locator(".facets");
     for (const category of categories) {
       await filters

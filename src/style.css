@@ -1,12 +1,12 @@
 :root {
   font-family: "DM Sans Variable", sans-serif;
   color: #191715;
-  background: #faf9f5;
-  --gold: #ffbf35;
-  --paper: #faf9f5;
+  background: #fff9ef;
+  --gold: #ffc264;
+  --paper: #fff9ef;
   --line: #e7ded2;
   --ink: #121110;
-  --display: "Anton", Impact, sans-serif;
+  --display: "Fraunces Variable", Georgia, serif;
   font-synthesis: none;
   --gap: clamp(14px, 1.5vw, 24px);
 }
@@ -63,9 +63,9 @@ p {
 h1,
 h2 {
   font-family: var(--display);
-  font-weight: 400;
-  letter-spacing: 0.005em;
-  text-transform: uppercase;
+  font-weight: 565;
+  letter-spacing: -0.035em;
+  font-variation-settings: "opsz" 68;
   line-height: 1.12;
 }
 h1 {
@@ -222,7 +222,7 @@ footer button:hover {
 }
 .btn.gold {
   color: #14110c;
-  background: var(--gold);
+  background: linear-gradient(110deg, #ffda8b, #faba56);
 }
 .btn.dark {
   background: #171615;
@@ -345,7 +345,7 @@ footer .logo {
   color: white;
   font-weight: 750;
 }
-footer small {
+footer > small {
   color: #ccc6bc;
   border-top: 1px solid #fff3;
   padding: 22px 0;
@@ -610,17 +610,6 @@ dialog::backdrop {
 }
 .inside .btn {
   margin-bottom: 14px;
-}
-.preview {
-  width: min(90%, 720px);
-  height: auto;
-  margin: auto;
-  border-radius: 18px;
-}
-.preview img {
-  width: 100%;
-  height: min(65vh, 600px);
-  object-fit: contain;
 }
 .line {
   gap: 16px;
@@ -980,9 +969,7 @@ dialog::backdrop {
   footer > .wrap:first-child {
     padding: 36px 0;
   }
-  footer .logo {
-    font-size: 23px;
-  }
+
   .page {
     padding-top: 24px;
   }
