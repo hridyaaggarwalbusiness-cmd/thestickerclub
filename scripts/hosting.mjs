@@ -4,7 +4,7 @@ import { cpSync, copyFileSync, mkdirSync, renameSync } from "node:fs";
 const root = "dist/admin";
 mkdirSync(root, { recursive: true });
 renameSync("dist/admin.html", root + "/index.html");
-for (const file of ["mark.svg", "gold-wave.webp"])
+for (const file of ["mark.svg", "favicon.svg", "gold-wave.webp"])
   copyFileSync("dist/" + file, root + "/" + file);
 for (const dir of ["stickers", "assets"])
   cpSync("dist/" + dir, root + "/" + dir, {

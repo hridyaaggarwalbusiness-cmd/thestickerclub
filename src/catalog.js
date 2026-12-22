@@ -350,5 +350,5 @@ export function originalItem(i) {
   return i.name
     ? i
     : originals.find((p) => p.id === i.id) ||
-        find(i.id) || { name: i.id, img: "/mark.svg" };
+        find(i.id) || { name: i.id, img: "/favicon.svg" };
 }

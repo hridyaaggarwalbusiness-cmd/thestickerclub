@@ -573,7 +573,7 @@ function Home() {
           </button>
           <div className="titleGroup">
             <h2 id="store-title">
-              <Artwork width="23" height="19" src="/mark.svg" alt="" />
+              <Artwork width="23" height="23" src="/favicon.svg" alt="" />
               {q
                 ? "Search results"
                 : tag || (saved ? "Wishlist" : "All Stickers")}

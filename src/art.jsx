@@ -107,7 +107,7 @@ export function Hero({ inspect }) {
           </a>
         </div>
         <div className="collage">
-          <img className="ghostCrown" src="/mark.svg" alt="" />
+          <img className="ghostBadge" src="/mark.svg" alt="" />
           <svg
             className="doodles"
             viewBox="0 0 640 440"

@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="297 270 700 700" width="64" height="64">
+  <title>The Sticker Club — Stick • Peel • Repeat</title>
+  <defs>
+    <linearGradient id="gold" x2=".25" y2="1">
+      <stop stop-color="#f39a00"/><stop offset=".62" stop-color="#ffc800"/><stop offset="1" stop-color="#ffbd00"/>
+    </linearGradient>
+    <linearGradient id="shade" x2=".35" y2="1">
+      <stop stop-color="#632300"/><stop offset=".62" stop-color="#ab5600"/><stop offset="1" stop-color="#eea000"/>
+    </linearGradient>
+    <linearGradient id="paper" x1=".3" y1=".3" x2=".6" y2=".66">
+      <stop stop-color="#fff"/><stop offset=".72" stop-color="#f8f4f2"/><stop offset="1" stop-color="#eae3df"/>
+    </linearGradient>
+  </defs>
+  <circle cx="647" cy="620" r="350" fill="#020202"/>
+  <g id="peel">
+    <path fill="url(#gold)" d="M850 394C1007 611 919 868 644 883C533 889 423 834 393 744C373 686 406 642 483 656C676 704 849 570 850 394Z"/>
+    <path fill="url(#shade)" d="M850 394C890 629 677 756 529 705C443 673 410 663 388 710C390 666 431 646 483 656C676 704 849 570 850 394Z"/>
+    <path fill="#fff5ba" d="M436 680C407 684 400 716 412 747Q439 811 537 840C457 804 416 715 436 680"/>
+    <path fill="url(#paper)" stroke="white" stroke-width="9" stroke-linejoin="round" d="M388 786C316 673 398 611 459 577L831 361C838 549 660 676 505 638C398 611 341 687 388 786Z"/>
+  </g>
+</svg>

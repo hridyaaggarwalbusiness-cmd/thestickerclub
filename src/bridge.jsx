@@ -124,7 +124,7 @@ export function Artwork({ src, ...props }) {
   return (
     <img
       ref={el}
-      src={remote ? (image?.src === src ? image.value : "/mark.svg") : src}
+      src={remote ? (image?.src === src ? image.value : "/favicon.svg") : src}
       {...props}
     />
   );

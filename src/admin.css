@@ -203,7 +203,7 @@ textarea {
   font-weight: 800;
 }
 .brand img {
-  width: 43px;
+  width: 51px;
 }
 .gate .brand {
   justify-content: center;
@@ -1425,4 +1425,7 @@ dd {
   .sizeRow .field {
     font-size: 12px;
   }
+}
+.gate .brand img {
+  width: 74px;
 }
