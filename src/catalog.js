@@ -1,4 +1,4 @@
-export const categories = [
+export const originalCategories = [
   "Trending",
   "Cute",
   "Gaming",
@@ -7,13 +7,29 @@ export const categories = [
   "Nature",
   "Premium",
 ];
-export const collections = [
+const originalCollections = [
   "Bestsellers",
   "New Arrivals",
   "Premium",
   "Retro Club",
   "Japan Edit",
 ];
+export let categoryList, categories, collections;
+export function legacyTags(tags) {
+  return [...new Set([...originalCategories, ...originalCollections])].filter(
+    (t) => (" " + tags + " ").includes(" " + t + " "),
+  );
+}
+// A category keeps the same ID when renamed or hidden, even on bundled designs.
+export const categoryIcon = (name) => {
+  if (!name) return 0;
+  const index = originalCategories.indexOf(
+    categoryList.entries.find((c) => c.name === name)?.id,
+  );
+  return index === -1 ? -1 : index + 1;
+};
+export const variantKey = (id, size) =>
+  id + "-" + String(size).replace(".", "_");
 export const originals = [
   [
     "cat",
@@ -193,7 +209,7 @@ export const originals = [
 }));
 // Published overrides sit on top of the bundled catalog. Historical receipts
 // carry their own item, delivery and discount terms.
-export const sizes = [5, 7, 10];
+export const starterSizes = [5, 7, 10];
 export const defaults = {
   fee: 49,
   threshold: 499,
@@ -215,15 +231,50 @@ export let products = [],
 export function configure(config = {}) {
   settings = { ...defaults, ...config.delivery };
   coupons = { STICK15: standard, ...config.discounts };
+  categoryList = config.categories || {
+    revision: 0,
+    entries: originalCategories.map((name) => ({ id: name, name })),
+  };
+  const names = new Map(
+    categoryList.entries.filter((c) => !c.hidden).map((c) => [c.id, c.name]),
+  );
+  categories = [...names.values()];
+  const label = (id) =>
+    originalCategories.includes(id)
+      ? names.get(id)
+      : names.get(id) || (originalCollections.includes(id) ? id : null);
+  collections = originalCollections.map(label).filter(Boolean);
   const updates = config.stickers || {};
   catalog = [
     ...originals.filter((p) => !updates[p.id]),
     ...Object.values(updates),
-  ].map((p) => ({
-    state: "Live",
-    prices: { 5: p.price - 20, 7: p.price, 10: p.price + 30 },
-    ...p,
-  }));
+  ].map((p) => {
+    const prices = p.variants
+      ? Object.fromEntries(
+          Object.values(p.variants).map((v) => [v.size, v.unit]),
+        )
+      : p.prices || { 5: p.price - 20, 7: p.price, 10: p.price + 30 };
+    const sizes = Object.keys(prices)
+      .filter((s) => prices[s] != null)
+      .map(Number)
+      .sort((a, b) => a - b);
+    const defaultSize = sizes.includes(p.defaultSize)
+      ? p.defaultSize
+      : sizes.includes(7)
+        ? 7
+        : sizes[0];
+    const tagIds = p.tagIds || legacyTags(p.tags);
+    return {
+      state: "Live",
+      ...p,
+      tagIds,
+      tags: tagIds.map(label).filter(Boolean),
+      prices,
+      sizes,
+      defaultSize,
+      price: prices[defaultSize],
+    };
+  });
   products = catalog.filter((p) => p.state === "Live");
 }
 configure();
@@ -271,7 +322,7 @@ export function totals(items, code = "") {
       (i) =>
         !i ||
         !find(i.id) ||
-        !sizes.includes(i.size) ||
+        !find(i.id).sizes.includes(i.size) ||
         !Number.isInteger(i.qty) ||
         i.qty < 1 ||
         i.qty > 50,

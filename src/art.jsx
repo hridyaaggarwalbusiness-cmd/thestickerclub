@@ -1,7 +1,7 @@
 import React from "react";
 import { Artwork } from "./bridge";
 import { find, products } from "./catalog";
-import { ArrowRight } from "lucide-react";
+import { ArrowRight, Tags } from "lucide-react";
 export const shop = (t) => "#/shop/" + encodeURIComponent(t || "");
 export function Logo() {
   return (
@@ -82,6 +82,7 @@ const icons = [
 ];
 
 export function CategoryIcon({ index }) {
+  if (index === -1) return <Tags aria-hidden="true" />;
   return (
     <svg aria-hidden="true" viewBox="0 0 40 40" fill="currentColor">
       {icons[index]}
@@ -129,7 +130,7 @@ export function Hero({ inspect }) {
                 className={"piece " + id}
                 key={id}
                 aria-label={"Explore " + p.name}
-                onClick={() => inspect(p.id, 7)}
+                onClick={() => inspect(p.id, p.defaultSize)}
               >
                 <Artwork src={p.img} alt={p.name} fetchPriority="high" />
               </button>

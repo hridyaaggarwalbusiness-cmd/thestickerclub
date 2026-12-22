@@ -23,7 +23,6 @@ import {
   ArrowRight,
   Plus,
   Download,
-  Printer,
   ChevronRight,
   ChevronLeft,
   CalendarDays,
@@ -63,7 +62,8 @@ import {
   coupons,
   available,
   originalItem,
-  sizes,
+  starterSizes,
+  categoryList,
 } from "./catalog";
 import {
   dateKey,
@@ -725,6 +725,7 @@ function Workspace({
         </main>
       </div>
       {selected && modal?.type === "order" && <OrderPanel o={selected} />}
+      {modal?.type === "categories" && <CategoryEditor />}
       {modal?.type === "sticker" && <StickerEditor p={modal.p} />}
       {modal?.type === "coupon" && <CouponEditor c={modal.c} />}
       {modal?.type === "customer" && <CustomerPanel email={modal.email} />}
@@ -1222,10 +1223,6 @@ function OrderPanel({ o }) {
     <Modal title="Order details">
       <div className="bar">
         <Tag value={o.status} />
-        <button onClick={() => window.print()}>
-          <Printer />
-          Print receipt
-        </button>
       </div>
       <h3 className="long">{o.id}</h3>
       <small>
@@ -1243,7 +1240,7 @@ function OrderPanel({ o }) {
       </div>
       <div className="piece">
         {o.items.map((i) => (
-          <div className="line" key={i.id + i.size}>
+          <div className="line" key={i.id + ":" + i.size}>
             <Artwork src={originalItem(i).img} alt="" />
             <span>
               {originalItem(i).name}
@@ -1394,16 +1391,23 @@ function OrderPanel({ o }) {
           }}
         >
           <h3>Shipment tracking</h3>
+          <small>
+            After booking the shipment, enter the courier name and the tracking
+            or AWB number from the shipping label. Saving shares both with the
+            customer. Mark the order Shipped separately when you hand it over.
+          </small>
           <div className="two">
             <Field
               title="Courier"
               name="carrier"
+              placeholder="e.g. Delhivery"
               maxLength="80"
               defaultValue={o.carrier}
             />
             <Field
               title="Tracking number"
               name="tracking"
+              placeholder="Tracking or AWB number"
               maxLength="90"
               defaultValue={o.tracking}
             />
@@ -1461,6 +1465,9 @@ function Stickers() {
     [q, set] = useState(""),
     [status, pick] = useState("Catalog"),
     [category, choose] = useState("");
+  useEffect(() => {
+    if (category && !categories.includes(category)) choose("");
+  }, [category, categories]);
   const rows = catalog.filter(
     (p) =>
       (status === "Catalog" ? p.state !== "Deleted" : p.state === status) &&
@@ -1473,6 +1480,10 @@ function Stickers() {
         name="Stickers"
         description={rows.length + " designs · Printed to order"}
       >
+        <button onClick={() => open({ type: "categories" })}>
+          <Pencil />
+          Manage categories
+        </button>
         <button className="gold" onClick={() => open({ type: "sticker" })}>
           <Plus />
           Add sticker
@@ -1512,7 +1523,11 @@ function Stickers() {
               <Pencil />
             </span>
             <small>
-              {cash(p.prices[5])} / {cash(p.price)} / {cash(p.prices[10])}
+              {p.sizes.length === 1
+                ? p.sizes[0] + " cm"
+                : p.sizes.length + " sizes"}{" "}
+              · {p.sizes.length > 1 ? "From " : ""}
+              {cash(Math.min(...Object.values(p.prices)))}
             </small>
           </button>
         ))}
@@ -1521,13 +1536,132 @@ function Stickers() {
     </>
   );
 }
-const allTags = [...new Set([...categories, ...collections])];
+function CategoryEditor() {
+  const { save, busy } = useAdmin();
+  const [base] = useState(categoryList);
+  const [entries, set] = useState(base.entries);
+  const [name, rename] = useState("");
+  const [error, fail] = useState("");
+  function update(id, patch) {
+    set(entries.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+    fail("");
+  }
+  function add() {
+    if (!name.trim()) return fail("Enter a category name.");
+    set([...entries, { id: "c-" + crypto.randomUUID(), name: name.trim() }]);
+    rename("");
+    fail("");
+  }
+  function submit(e) {
+    e.preventDefault();
+    const value = {
+      entries: name.trim()
+        ? [...entries, { id: "c-" + crypto.randomUUID(), name: name.trim() }]
+        : entries,
+    };
+    save(
+      "config",
+      { type: "categories", value, revision: base.revision },
+      "Categories updated",
+    );
+  }
+  return (
+    <Modal title="Manage categories">
+      <p>
+        Rename a category to update its stickers. Hiding it keeps the stickers
+        for sale and preserves their assignments.
+      </p>
+      <form onSubmit={submit}>
+        <div className="categoryRow newCategory">
+          <label className="field">
+            New category
+            <input
+              placeholder="e.g. Travel & Places"
+              maxLength={32}
+              value={name}
+              onChange={(e) => rename(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  add();
+                }
+              }}
+            />
+          </label>
+          <button type="button" onClick={add}>
+            <Plus />
+            Add
+          </button>
+        </div>
+        {entries.map((c, i) => (
+          <div className="categoryRow" key={c.id}>
+            <input
+              aria-label={"Category " + (i + 1)}
+              required
+              maxLength={32}
+              value={c.name}
+              onChange={(e) => update(c.id, { name: e.target.value })}
+            />
+            {c.id.startsWith("c-") &&
+            !base.entries.some((item) => item.id === c.id) ? (
+              <button
+                type="button"
+                onClick={() => set(entries.filter((t) => t !== c))}
+              >
+                Remove
+              </button>
+            ) : (
+              <button
+                type="button"
+                aria-pressed={!c.hidden}
+                onClick={() => update(c.id, { hidden: !c.hidden })}
+              >
+                {c.hidden ? "Show" : "Hide"}
+              </button>
+            )}
+          </div>
+        ))}
+        {error && <p role="alert">{error}</p>}
+        <div className="tools">
+          <button className="gold" disabled={busy}>
+            Save categories
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 function StickerEditor({ p }) {
   const { save, busy } = useAdmin(),
     [art, replace] = useState(""),
     [pending, wait] = useState(false),
     [msg, err] = useState(""),
-    [tags, pick] = useState(allTags.filter((t) => p?.tags.includes(t)));
+    [tags, pick] = useState(p?.tagIds || []),
+    [rows, setRows] = useState(() =>
+      (p?.sizes || starterSizes).map((size) => ({
+        key: String(size),
+        size,
+        price: p?.prices[size] ?? "",
+      })),
+    ),
+    [preferred, prefer] = useState(String(p?.defaultSize ?? 7));
+  const allTags = [
+    ...categoryList.entries.filter((c) => !c.hidden || tags.includes(c.id)),
+    ...collections
+      .filter((t) => !categories.includes(t))
+      .map((name) => ({ id: name, name })),
+  ];
+  function changeRow(row, patch) {
+    err("");
+    setRows(rows.map((r) => (r === row ? { ...r, ...patch } : r)));
+  }
+  function removeRow(row) {
+    const remaining = rows.filter((r) => r !== row);
+    setRows(remaining);
+    if (preferred === row.key) prefer(remaining[0].key);
+    err("");
+  }
   const write = (value, art) =>
     save(
       "config",
@@ -1539,6 +1673,8 @@ function StickerEditor({ p }) {
     const data = info(e);
     if (!art && !p) return err("Choose your sticker artwork.");
     if (!tags.length) return err("Select a category or collection.");
+    if (new Set(rows.map((r) => Number(r.size))).size !== rows.length)
+      return err("Each size must be different.");
     const id = p?.id || "s" + crypto.randomUUID();
     const img = art ? "art:" + crypto.randomUUID() : p.img;
     write(
@@ -1546,8 +1682,11 @@ function StickerEditor({ p }) {
         ...data,
         id,
         img,
-        tags: tags.join(" "),
-        prices: Object.fromEntries(sizes.map((s) => [s, +data[s]])),
+        tagIds: tags,
+        prices: Object.fromEntries(
+          rows.map((r) => [Number(r.size), Number(r.price)]),
+        ),
+        defaultSize: Number(rows.find((r) => r.key === preferred).size),
       },
       art,
     );
@@ -1606,22 +1745,72 @@ function StickerEditor({ p }) {
           />
         </label>
         <h3>Price by size</h3>
-        <div className="two three">
-          {sizes.map((s) => (
-            <Field
-              key={s}
-              title={s + " cm · ₹"}
-              name={String(s)}
-              type="number"
-              min="1"
-              max="100000"
-              defaultValue={p?.prices[s]}
-            />
+        <small>Choose the default size customers see first.</small>
+        <div className="sizeRows">
+          {rows.map((row, i) => (
+            <div className="sizeRow" key={row.key}>
+              <label className="field">
+                Size (cm)
+                <input
+                  aria-label={"Size " + (i + 1) + " in cm"}
+                  type="number"
+                  required
+                  min="0.01"
+                  step="0.01"
+                  value={row.size}
+                  onChange={(e) => changeRow(row, { size: e.target.value })}
+                />
+              </label>
+              <label className="field">
+                Price (₹)
+                <input
+                  name={row.key}
+                  aria-label={"Price " + (i + 1) + " in rupees"}
+                  type="number"
+                  required
+                  min="1"
+                  max="100000"
+                  value={row.price}
+                  onChange={(e) => changeRow(row, { price: e.target.value })}
+                />
+              </label>
+              <label className="field primarySize">
+                Default
+                <input
+                  type="radio"
+                  name="default"
+                  aria-label={"Default size " + (i + 1)}
+                  checked={row.key === preferred}
+                  onChange={() => prefer(row.key)}
+                />
+              </label>
+              <button
+                className="icon"
+                type="button"
+                aria-label={"Remove size " + (i + 1)}
+                disabled={rows.length === 1}
+                onClick={() => removeRow(row)}
+              >
+                <Trash2 />
+              </button>
+            </div>
           ))}
         </div>
+        <button
+          type="button"
+          onClick={() =>
+            setRows([
+              ...rows,
+              { key: crypto.randomUUID(), size: "", price: "" },
+            ])
+          }
+        >
+          <Plus />
+          Add size
+        </button>
         <h3>Categories & collections</h3>
         <div className="chips">
-          {allTags.map((t) => (
+          {allTags.map(({ id: t, name, hidden }) => (
             <button
               key={t}
               type="button"
@@ -1632,7 +1821,8 @@ function StickerEditor({ p }) {
                 )
               }
             >
-              {t}
+              {name}
+              {hidden ? " (hidden)" : ""}
             </button>
           ))}
         </div>

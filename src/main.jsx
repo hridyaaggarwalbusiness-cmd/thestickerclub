@@ -48,7 +48,8 @@ import {
   available,
   originalItem,
   find,
-  sizes,
+  categoryIcon,
+  categoryList,
   price,
   totals,
 } from "./catalog";
@@ -102,11 +103,9 @@ function Icon({ icon: Icon, label, children, ...props }) {
   );
 }
 function Announcement() {
-  const { page, orders } = useStore();
-  const recent = !page && orders?.length > 0;
   const { c, code, apply, amount } = useOffer();
   return (
-    <div className={recent ? "announcement hasRecent" : "announcement"}>
+    <div className="announcement">
       <div className="wrap">
         <span>
           <Truck size={16} />
@@ -114,13 +113,7 @@ function Announcement() {
             ? "Free shipping across India"
             : "Free shipping on orders " + money(settings.threshold) + "+"}
         </span>
-        {recent ? (
-          <a href="#/track">Track order</a>
-        ) : (
-          <a href="#/orders">
-            <Package size={16} /> Your orders
-          </a>
-        )}
+        <a href="#/track">Track order</a>
         {c && (
           <button
             onClick={apply}
@@ -235,6 +228,9 @@ function Header() {
             <a className={page === "contact" ? "active" : ""} href="#/contact">
               Contact
             </a>
+            <a href="#/orders" className={page === "orders" ? "active" : ""}>
+              Your orders
+            </a>
           </nav>
           <div className="actions">
             <SearchField />
@@ -258,6 +254,13 @@ function Header() {
             >
               {!!wish.length && <b>{wish.length}</b>}
             </Icon>
+            <a
+              href="#/orders"
+              className="ico mobileOrders"
+              aria-label="Your orders"
+            >
+              <Package />
+            </a>
             <Icon
               icon={ShoppingBag}
               label="Shopping bag"
@@ -314,9 +317,10 @@ const featured = () => [
 ];
 function Card({ p }) {
   const { inspect, add, cart, setCart, open } = useStore();
-  const [size, resize] = useState(
-    () => cart.find((i) => i.id === p.id)?.size || 7,
+  const [selected, resize] = useState(
+    () => cart.find((i) => i.id === p.id)?.size,
   );
+  const size = p.sizes.includes(selected) ? selected : p.defaultSize;
   const line = cart.find((i) => i.id === p.id && i.size === size);
   const show = () => inspect(p.id, size);
   function change(qty) {
@@ -357,10 +361,11 @@ function Card({ p }) {
         <label>
           <select
             aria-label={p.name + " size"}
+            className={String(size).length > 3 ? "longSize" : undefined}
             value={size}
             onChange={(e) => resize(Number(e.target.value))}
           >
-            {sizes.map((v) => (
+            {p.sizes.map((v) => (
               <option key={v} value={v}>
                 {v} cm
               </option>
@@ -479,6 +484,20 @@ function Home() {
     sortBy("Featured");
     toggle(false);
   }, [resetId]);
+  // Follow a selected category across a live rename. If it was hidden,
+  // return to the full listing while keeping any search text.
+  const previousCategories = useRef(categoryList);
+  useEffect(() => {
+    const before = previousCategories.current;
+    previousCategories.current = categoryList;
+    if (before === categoryList || !tag) return;
+    const selected = before.entries.find((c) => !c.hidden && c.name === tag);
+    if (!selected) return;
+    const current = categoryList.entries.find(
+      (c) => !c.hidden && c.id === selected.id,
+    );
+    if (current?.name !== tag) browse(current?.name || "", q);
+  }, [categoryList, tag]);
   const filtered = range !== "All prices" || saved;
   function reset() {
     filter("All prices");
@@ -486,6 +505,8 @@ function Home() {
     sortBy("Featured");
     browse("");
   }
+  const count = categories.length + 1;
+  const columns = (max) => Math.ceil(count / Math.ceil(count / max));
   const items = featured().filter(
     (p) =>
       (!tag || p.tags.includes(tag)) &&
@@ -495,7 +516,7 @@ function Home() {
         .trim()
         .split(/\s+/)
         .every((token) =>
-          (p.name + " sticker " + p.tags + " " + p.description)
+          (p.name + " sticker " + p.tags.join(" ") + " " + p.description)
             .toLowerCase()
             .includes(token),
         ) &&
@@ -516,8 +537,12 @@ function Home() {
         className="store wrap"
         aria-labelledby="store-title"
       >
-        <div className="facets" aria-label="Sticker categories">
-          {["", ...categories].map((c, i) => {
+        <div
+          className="facets"
+          style={{ "--columns": columns(8), "--phone-columns": columns(4) }}
+          aria-label="Sticker categories"
+        >
+          {["", ...categories].map((c) => {
             return (
               <button
                 key={c}
@@ -527,7 +552,7 @@ function Home() {
                   else browse(c === tag ? "" : c, q);
                 }}
               >
-                <CategoryIcon index={i} />
+                <CategoryIcon index={categoryIcon(c)} />
                 {c || "All"}
               </button>
             );
@@ -573,7 +598,7 @@ function Home() {
             </select>
           </label>
           <label>
-            Price for 7 cm
+            Price for default size
             <select value={range} onChange={(e) => filter(e.target.value)}>
               {["All prices", "Under ₹100", "₹100 and up"].map((o) => (
                 <option key={o}>{o}</option>
@@ -730,7 +755,10 @@ function Gallery({ p, size }) {
           onClick={() => zoom(!zoomed)}
           aria-label={zoomed ? "Zoom out" : "Zoom sticker"}
         >
-          <span className={"mockup scene" + view} style={{ "--size": size }}>
+          <span
+            className={"mockup scene" + view}
+            style={{ "--size": Math.min(18, size) }}
+          >
             {view > 0 && (
               <Artwork className="surface" src={mockups[view][1]} alt="" />
             )}
@@ -755,9 +783,10 @@ function Gallery({ p, size }) {
     </div>
   );
 }
-function Details({ p, popup = false, startSize = 7 }) {
+function Details({ p, popup = false, startSize }) {
   const { add } = useStore(),
-    [size, set] = useState(startSize),
+    [selected, set] = useState(startSize),
+    size = p.sizes.includes(selected) ? selected : p.defaultSize,
     [qty, change] = useState(1);
   return (
     <>
@@ -770,7 +799,7 @@ function Details({ p, popup = false, startSize = 7 }) {
         <div className="split">
           <Gallery p={p} size={size} key={p.id} />
           <div className="details">
-            {p.tags.includes("Premium") && (
+            {p.tagIds.includes("Premium") && p.tags.includes("Premium") && (
               <span className="badge">Premium Collection</span>
             )}
             {popup ? <h2>{p.name}</h2> : <h1>{p.name} Sticker</h1>}
@@ -792,7 +821,7 @@ function Details({ p, popup = false, startSize = 7 }) {
             </div>
             <b>Size</b>
             <div className="chips">
-              {sizes.map((n) => (
+              {p.sizes.map((n) => (
                 <button
                   aria-pressed={size === n}
                   className={size === n ? "selected" : ""}
@@ -838,7 +867,7 @@ function Details({ p, popup = false, startSize = 7 }) {
           <Grid
             items={featured()
               .filter(
-                (x) => x.id !== p.id && x.tags.includes(p.tags.split(" ")[0]),
+                (x) => x.id !== p.id && x.tags.some((t) => p.tags.includes(t)),
               )
               .slice(0, 4)}
           />
@@ -860,7 +889,7 @@ function Lines({ items, edit = false }) {
     const { id, size, qty, unit } = item;
     const p = unit ? originalItem(item) : find(id);
     return (
-      <div className="line" key={id + size}>
+      <div className="line" key={id + ":" + size}>
         <a href={find(id) ? product(id) : undefined}>
           <Artwork src={p.img} alt="" />
         </a>
@@ -1495,7 +1524,7 @@ function Information({ page }) {
           <p>
             Our collection pairs playful characters with detailed artwork
             inspired by Japanese prints, retro technology and the outdoors. Each
-            design comes in three die-cut sizes.
+            design has its own selection of die-cut sizes.
           </p>
           <a className="btn dark" href={shop()}>
             Explore the shop <ArrowRight />
@@ -1592,11 +1621,11 @@ function Drawer() {
             </details>
             <a href="#/about">Our Story</a>
             <a href="#/contact">Contact</a>
+            <a href="#/orders">Your orders</a>
             <button onClick={() => open("Account")}>My account</button>
             <button onClick={() => open("Wishlist")}>
               Wishlist ({wish.length})
             </button>
-            <a href="#/orders">Your orders</a>
             <a href="#/track">Track order</a>
           </div>
         ) : panel === "Your Cart" ? (
@@ -1732,7 +1761,7 @@ function App() {
     [online, setOnline] = useState(false);
 
   const { revision, configError } = useConfig();
-  const cart = rawCart.filter((i) => find(i.id));
+  const cart = rawCart.filter((i) => find(i.id)?.sizes.includes(i.size));
   const wish = rawWish.filter((id) => find(id));
   const discount = available(savedCode);
   const subtotal = cart.reduce((n, i) => n + price(i.id, i.size) * i.qty, 0);
@@ -1741,7 +1770,7 @@ function App() {
     if (!revision) return;
     if (cart.length !== rawCart.length) {
       setCart(cart);
-      notify("Unavailable designs removed from your cart");
+      notify("Unavailable designs or sizes removed from your cart");
     }
     if (wish.length !== rawWish.length) setWish(wish);
     if (selection && !find(selection.id)) open("");
@@ -1870,7 +1899,13 @@ function App() {
           page.charAt(0).toUpperCase() + page.slice(1) ||
           "Premium Vinyl Stickers") + " | The Sticker Club";
   }, [hash, revision]);
-  function add(id, size = 7, qty = 1, buy = false, quick = false) {
+  function add(
+    id,
+    size = find(id)?.defaultSize,
+    qty = 1,
+    buy = false,
+    quick = false,
+  ) {
     if (
       cart.length >= 100 &&
       !cart.some((i) => i.id === id && i.size === size)

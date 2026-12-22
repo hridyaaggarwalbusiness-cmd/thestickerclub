@@ -824,8 +824,8 @@ header {
 }
 .facets {
   background: linear-gradient(110deg, #181511, #211d18 45%, #161411);
-  display: grid;
-  grid-template-columns: repeat(8, 1fr);
+  display: flex;
+  flex-wrap: wrap;
   border-radius: 19px;
   border: 1px solid #745837;
   box-shadow: 0 7px 19px #44240916;
@@ -838,7 +838,11 @@ header {
   flex-direction: column;
   gap: 7px;
   position: relative;
-  height: clamp(76px, 7vw, 104px);
+  flex: 1 1 calc(100% / var(--columns) - 0.01px);
+  min-width: 0;
+  padding: 8px 4px;
+  overflow-wrap: anywhere;
+  min-height: clamp(76px, 7vw, 104px);
   color: #fff8ee;
   font-size: clamp(14px, 1.14vw, 18px);
   font-weight: 580;
@@ -1214,7 +1218,7 @@ header {
     font-size: 11px;
     height: 30px;
   }
-  .announcement.hasRecent a,
+  .announcement a,
   .announcement button svg {
     display: none;
   }
@@ -1224,9 +1228,7 @@ header {
   .announcement span {
     gap: 5px;
   }
-  .announcement:not(.hasRecent) span {
-    display: none;
-  }
+
   .poster {
     aspect-ratio: 2.2;
   }
@@ -1241,11 +1243,10 @@ header {
     font-size: 13px;
     padding: 0 1.6em;
   }
-  .facets {
-    grid-template-columns: repeat(4, 1fr);
-  }
+
   .facets button {
-    height: 65px;
+    flex-basis: calc(100% / var(--phone-columns) - 0.01px);
+    min-height: 65px;
     gap: 3px;
     font-size: 13px;
   }
@@ -1437,7 +1438,6 @@ header {
   }
 }
 
-.announcement a,
 .historyLink,
 .recentOrder .wrap {
   display: flex;
@@ -1479,12 +1479,6 @@ header {
   color: #ffda94;
 }
 @media (max-width: 720px) {
-  .announcement a {
-    margin-right: auto;
-    padding-right: 0;
-    border: 0;
-    gap: 5px;
-  }
   .recentOrder .wrap {
     gap: 8px;
     font-size: 14px;
@@ -1499,5 +1493,73 @@ header {
   .recentOrder img {
     width: 38px;
     height: 38px;
+  }
+}
+
+nav > a {
+  white-space: nowrap;
+}
+nav .popup {
+  max-height: min(60vh, 480px);
+  overflow-y: auto;
+  max-width: 265px;
+  overflow-wrap: anywhere;
+}
+.mobileOrders {
+  display: none;
+}
+.cardBuy label:has(.longSize) {
+  min-width: 100px;
+}
+@media (min-width: 941px) and (max-width: 1240px) {
+  nav {
+    gap: 14px;
+    font-size: 14px;
+  }
+  .navSearch {
+    width: 150px;
+    margin-right: 0;
+  }
+  .nav {
+    gap: 10px;
+  }
+  .actions {
+    gap: 3px;
+  }
+}
+@media (min-width: 941px) and (max-width: 1075px) {
+  .nav .actions > .navSearch {
+    display: none;
+  }
+  .actions .mobileMagnify {
+    display: grid;
+  }
+  .mobileSearch {
+    display: block;
+    padding-bottom: 12px;
+  }
+  .mobileSearch .navSearch {
+    width: 100%;
+  }
+}
+@media (max-width: 940px) {
+  .mobileOrders {
+    display: inline-grid;
+  }
+}
+@media (max-width: 370px) {
+  .actions .wishTop {
+    display: none;
+  }
+}
+@container (max-width:205px) {
+  .cardBuy:has(.longSize) {
+    flex-wrap: wrap;
+  }
+  .cardBuy label:has(.longSize) {
+    width: 100%;
+  }
+  .cardBuy:has(.longSize) .qty {
+    flex: 1;
   }
 }

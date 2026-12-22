@@ -166,6 +166,40 @@ try {
     89,
   );
   assert.equal((await get(ref(admin, "orders"))).size, 2);
+  // Manager sizes are exact. Removing a size must also disable checkout
+  // with the old price, even if the starter catalog offered that size.
+  const [, resized] = changeConfig({
+    type: "stickers",
+    revision: 1,
+    value: { ...changes.stickers, prices: { 12.5: 160 } },
+  });
+  await set(ref(admin, "shop/stickers/cat"), resized);
+  const third = "orders/" + "c".repeat(64);
+  await deny(set(ref(user, third), order("SAVE")));
+  configure((await get(ref(user, "shop"))).val());
+  const fractional = order("SAVE");
+  const selected = orderLine({ id: "cat", size: 12.5, qty: 1 });
+  fractional.receipt.items = { "cat-12_5": { ...selected, unit: 1 } };
+  await deny(set(ref(user, third), fractional));
+  fractional.receipt.items = { "cat-12_5": { ...selected, size: 7 } };
+  await deny(set(ref(user, third), fractional));
+  fractional.receipt.items = { "cat-12_5": selected };
+  await set(ref(user, third), fractional);
+  const categoryConfig = {
+    revision: 1,
+    entries: [{ id: "c-demo", name: "Space Travel", hidden: false }],
+  };
+  await deny(set(ref(user, "shop/categories"), categoryConfig));
+  await set(ref(admin, "shop/categories"), categoryConfig);
+  assert.equal(
+    (await get(ref(user, "shop/categories/entries/0/name"))).val(),
+    "Space Travel",
+  );
+  // Existing sticker overrides keep their legacy prices until the next edit.
+  const legacy = { ...changes.stickers, revision: 3 };
+  await set(ref(admin, "shop/stickers/cat"), legacy);
+  configure((await get(ref(user, "shop"))).val());
+  await set(ref(user, "orders/" + "d".repeat(64)), order("SAVE"));
   await set(ref(admin, "art/test"), "data:image/webp;base64,AA");
   await deny(set(ref(user, "art/test"), "data:image/webp;base64,AB"));
   console.log(

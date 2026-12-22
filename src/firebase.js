@@ -24,7 +24,14 @@ import {
   serverTimestamp,
   update,
 } from "firebase/database";
-import { orderLine, totals, calculate, terms, defaults } from "./catalog";
+import {
+  variantKey,
+  orderLine,
+  totals,
+  calculate,
+  terms,
+  defaults,
+} from "./catalog";
 import { changeConfig, orderChange } from "./operations";
 
 let services;
@@ -290,7 +297,7 @@ async function execute(endpoint, b) {
       status: "Confirmed",
       items: Object.fromEntries(
         items.map(({ id, size, qty }) => [
-          id + "-" + size,
+          variantKey(id, size),
           orderLine({ id, size, qty }),
         ]),
       ),

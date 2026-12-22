@@ -1,4 +1,4 @@
-import { sizes } from "./catalog.js";
+import { legacyTags, variantKey, originalCategories } from "./catalog.js";
 export const nextStage = {
   Confirmed: "Packing",
   Packing: "Shipped",
@@ -66,16 +66,65 @@ export function changeConfig(b) {
       { code, kind, amount, minimum, enabled, expires, revision: rev },
     ];
   }
+  if (type === "categories") {
+    const entries = v.entries.map(({ id, name, hidden }) => ({
+      id,
+      name: name.trim().replace(/\s+/g, " "),
+      hidden: !!hidden,
+    }));
+    const labels = entries.map((c) => c.name.toLowerCase());
+    requireValue(
+      entries.length &&
+        entries.every(
+          (c) =>
+            text(c.name, 32) &&
+            (originalCategories.includes(c.id) || /^c-[a-z0-9-]+$/.test(c.id)),
+        ) &&
+        new Set(entries.map((c) => c.id)).size === entries.length,
+      "Give every category a name of up to 32 characters.",
+    );
+    const reserved = [
+      "all",
+      "all stickers",
+      "bestsellers",
+      "new arrivals",
+      "retro club",
+      "japan edit",
+    ];
+    requireValue(
+      new Set([...labels, ...reserved]).size ===
+        entries.length + reserved.length,
+      "Use a different name for each category and collection.",
+    );
+    return ["categories", { entries, revision: rev }];
+  }
   if (type === "stickers") {
-    const { id, name, description, tags, prices, img, state } = v;
+    const { id, name, description, prices, img, state } = v;
+    const tagIds = v.tagIds || legacyTags(v.tags);
+    const sizes = Object.keys(prices || {}).map(Number);
+    requireValue(
+      sizes.length &&
+        sizes.every(
+          (s) =>
+            Number.isFinite(s) &&
+            s > 0 &&
+            /^\d+(\.\d{1,2})?$/.test(String(s)) &&
+            integer(prices[s], 1),
+        ),
+      "Use a positive size in cm (up to two decimal places) and a whole price from ₹1 to ₹1,00,000.",
+    );
+    const defaultSize =
+      v.defaultSize ?? (sizes.includes(7) ? 7 : Math.min(...sizes));
+    requireValue(sizes.includes(defaultSize), "Choose a default size.");
     requireValue(
       /^[a-z][a-z0-9_-]{1,48}$/.test(id) &&
         text(name, 80) &&
         text(description, 500) &&
-        text(tags, 300) &&
-        sizes.every((s) => integer(prices?.[s], 1)) &&
+        Array.isArray(tagIds) &&
+        tagIds.length &&
+        tagIds.every((t) => text(t, 64)) &&
         ["Live", "Hidden", "Sold out", "Deleted"].includes(state),
-      "Check the sticker name, description, categories and prices.",
+      "Check the sticker name, description and categories.",
     );
     requireValue(
       /^\/stickers\/[a-z0-9_-]+\.webp$|^art:[a-z0-9-]{20,50}$/.test(img),
@@ -87,9 +136,15 @@ export function changeConfig(b) {
         id,
         name: name.trim(),
         description: description.trim(),
-        tags,
-        prices: { 5: prices[5], 7: prices[7], 10: prices[10] },
-        price: prices[7],
+        tagIds,
+        variants: Object.fromEntries(
+          sizes.map((size) => [
+            variantKey(id, size),
+            { size, unit: prices[size] },
+          ]),
+        ),
+        defaultSize,
+        price: prices[defaultSize],
         img,
         state,
         revision: rev,

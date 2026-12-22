@@ -105,7 +105,7 @@ try {
     "Two guest purchases restored after browser restarts, newest first",
   );
   p = await visit("account", 1366);
-  await p.locator(".announcement a").click();
+  await p.locator('nav a[href="#/orders"]').click();
   await p.getByText("No orders yet").waitFor();
   await account(p, true);
   await p.goto(base);
@@ -125,7 +125,7 @@ try {
   await button(p, "Forget guest orders on this device").click();
   await p.getByText("No orders yet").waitFor();
   p = await visit("guest");
-  await p.locator(".announcement a").click();
+  await p.locator(".mobileOrders").click();
   await p.getByText("No orders yet").waitFor();
   await p.getByText("Track another order").click();
   await fill(p.locator("main"), { id: first, email: customer.email });

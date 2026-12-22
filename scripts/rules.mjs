@@ -48,7 +48,8 @@ const match = (path, fields) =>
         "').val()",
     )
     .join(" && ");
-const equalPrices = [5, 7, 10]
+// Older listing overrides have a prices map. Only use it on legacy records.
+const legacyPrices = [5, 7, 10]
   .map(
     (n) =>
       "(newData.child('size').val() == " +
@@ -64,6 +65,17 @@ const equalPrices = [5, 7, 10]
       "').val())",
   )
   .join(" || ");
+// A custom variant is keyed by the complete order line key. Check both
+// fields against the current listing, including for fractional sizes.
+const variants = custom + ".child('variants')";
+const equalPrices =
+  "(" +
+  match(variants + ".child($variant)", ["size", "unit"]) +
+  ") || (!" +
+  variants +
+  ".exists() && (" +
+  legacyPrices +
+  "))";
 const variant = shape({
   id: valid(
     "newData.isString() && newData.val().matches(/^[a-z][a-z0-9_-]{1,48}$/)",
@@ -217,6 +229,7 @@ const revision = {
 rules.shop = {
   ".read": true,
   delivery: revision,
+  categories: revision,
   stickers: { $id: revision },
   discounts: { $id: revision },
 };

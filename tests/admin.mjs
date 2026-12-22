@@ -87,6 +87,11 @@ try {
     .locator(".store .card")
     .filter({ hasText: "Night garden" });
   assert.equal(await uploaded.count(), 0);
+  await route("stickers");
+  await click("Manage categories");
+  await p.getByPlaceholder("e.g. Travel & Places").fill("Space Travel");
+  await click("Save categories");
+  await shop.locator(".facets").getByText("Space Travel").waitFor();
   await click("Add sticker");
   const panel = p.locator("dialog");
   await p.locator("input[type=file]").setInputFiles("public/stickers/koi.webp");
@@ -98,9 +103,20 @@ try {
     10: 125,
   });
   await click("Nature");
+  await click("Space Travel");
+  await click("Add size");
+  await panel.getByLabel("Size 4 in cm").fill("12.5");
+  await panel.getByLabel("Price 4 in rupees").fill("100");
+  await panel.getByLabel("Default size 4").check();
   await click("Save sticker");
   await panel.waitFor({ state: "hidden" });
   await uploaded.waitFor();
+  await shop.locator(".facets").getByText("Space Travel").click();
+  assert.equal(await shop.locator(".store .card").count(), 1);
+  assert.equal(await uploaded.locator("select").inputValue(), "12.5");
+  assert.equal(await uploaded.locator("option").count(), 4);
+  await shop.locator(".facets").getByText("All", { exact: true }).click();
+  console.log("New category and fourth default size are live");
   await uploaded.scrollIntoViewIfNeeded();
   await uploaded.locator('img[src^="data:image/webp"]').waitFor();
   assert.match(await uploaded.innerText(), /₹100/);
@@ -132,6 +148,8 @@ try {
   await p.getByText("New order from Demo Buyer", { exact: true }).waitFor();
   console.log("Matching order and notification received on open dashboard");
   await p.locator("td button").first().click();
+  await panel.getByText(/12[.]5 cm/).waitFor();
+  assert.equal(await panel.getByText("Print receipt").count(), 0);
   await fill({ carrier: "Demo Courier", tracking: "TRACK700" });
   await click("Save tracking");
   await p.getByText(/Demo Courier · TRACK700/).waitFor();
@@ -182,15 +200,61 @@ try {
     .locator(".store .card")
     .filter({ hasText: "New name" });
   await route("stickers");
+  await click("Manage categories");
+  await viewer.locator(".facets").getByText("Space Travel").click();
+  await panel.getByLabel("Category 8").fill("Journeys");
+  await click("Save categories");
+  await viewer
+    .locator('.facets button[aria-pressed="true"]')
+    .filter({ hasText: "Journeys" })
+    .waitFor();
+  await viewer.getByLabel("Preview Night garden").waitFor();
+  await click("Manage categories");
+  await panel
+    .locator(".categoryRow")
+    .last()
+    .getByRole("button", { name: "Hide" })
+    .click();
+  await click("Save categories");
+  await viewer
+    .locator('.facets button[aria-pressed="true"]')
+    .filter({ hasText: "All" })
+    .waitFor();
+  assert.equal(
+    await viewer.locator(".facets").getByText("Journeys").count(),
+    0,
+  );
+  await click("Manage categories");
+  await panel
+    .locator(".categoryRow")
+    .last()
+    .getByRole("button", { name: "Show" })
+    .click();
+  await click("Save categories");
+  await viewer.locator(".facets").getByText("Journeys").waitFor();
   await p.getByText("Night garden").click();
+  await click("Remove size 4");
+  await click("Remove size 3");
+  await click("Remove size 1");
+  await panel.getByLabel("Size 1 in cm").fill("8.5");
   await fill({ 7: 250, name: "New name" });
   await click("Save sticker");
   await listing.getByText("₹250", { exact: true }).waitFor();
+  assert.equal(await listing.locator("option").count(), 1);
+  assert.equal(await listing.locator("select").inputValue(), "8.5");
+  console.log(
+    "Renamed category preserves assignments and a single resized option works",
+  );
   await p.getByText("New name").click();
   await click("Delete");
   await panel.waitFor({ state: "hidden" });
   await listing.waitFor({ state: "detached" });
   await shop.reload();
+  await shop
+    .locator(".order")
+    .getByText(/12[.]5 cm/)
+    .waitFor();
+
   await shop.getByText("₹113", { exact: true }).first().waitFor();
   assert.equal(
     await shop.getByText("Night garden", { exact: true }).count(),
