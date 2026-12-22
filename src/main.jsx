@@ -53,6 +53,8 @@ import {
   price,
   totals,
 } from "./catalog";
+import { reviewPending, canRequest } from "./operations";
+import CustomerGate from "./CustomerGate";
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
 const adminLink = hosted
@@ -1163,8 +1165,9 @@ function Checkout() {
 function Order({ order, success = false, tracked = false }) {
   const [snapshot, update] = useState(order),
     [error, set] = useState(""),
-    [confirm, ask] = useState(false);
-  const { refreshOrders } = useStore();
+    [confirm, ask] = useState(false),
+    [sending, send] = useState(false);
+  const { refreshOrders, orders } = useStore();
   const item = tracked ? snapshot : order;
   useSubscription(
     tracked && order.key
@@ -1174,6 +1177,9 @@ function Order({ order, success = false, tracked = false }) {
     set,
   );
   async function cancel() {
+    if (sending) return;
+    set("");
+    send(true);
     try {
       const out = await api("cancel", { id: item.id, email: item.email });
       update(out);
@@ -1181,6 +1187,8 @@ function Order({ order, success = false, tracked = false }) {
       ask(false);
     } catch (ex) {
       set(ex.message);
+    } finally {
+      send(false);
     }
   }
   return (
@@ -1211,20 +1219,56 @@ function Order({ order, success = false, tracked = false }) {
       )}
       <Lines items={item.items} />
       <Amounts bill={item.bill} />
-      {item.status === "Confirmed" && item.method === "cod" && (
-        <div className="row">
-          {confirm ? (
-            <>
-              <button onClick={() => ask(false)}>Keep order</button>
-              <button onClick={cancel}>Yes, cancel order</button>
-            </>
-          ) : (
-            <button className="textlink" onClick={() => ask(true)}>
-              Cancel order
-            </button>
-          )}
+      {sending && (
+        <p role="status">
+          Sending your request… Waiting for store confirmation.
+        </p>
+      )}
+      {!sending && item.cancelRequested && (
+        <div role="status" className="reviewNote">
+          <strong>
+            {reviewPending(item)
+              ? "Cancellation requested"
+              : item.cancelApproved
+                ? "Cancellation approved"
+                : "Cancellation declined"}
+          </strong>
+          <small>
+            {new Date(
+              item.cancelApproved ||
+                item.cancelDeclined ||
+                item.cancelRequested,
+            ).toLocaleString("en-IN")}
+          </small>
+          {reviewPending(item)
+            ? "Your request was sent to the store. Your order remains active and shipping is on hold until the team reviews it."
+            : item.cancelApproved
+              ? "The store approved your request and cancelled this order."
+              : "The store declined your request. Contact us if you need help."}
         </div>
       )}
+      {canRequest(item) &&
+        (!tracked ||
+          orders?.some((o) => o.id === item.id && o.email === item.email)) &&
+        (confirm ? (
+          <div className="reviewNote">
+            <strong>Request cancellation?</strong>
+            The store will review your request. Your order will only be
+            cancelled after approval.
+            <div className="row">
+              <button disabled={sending} onClick={() => ask(false)}>
+                Keep order
+              </button>
+              <button disabled={sending} className="btn dark" onClick={cancel}>
+                {sending ? "Sending…" : "Send request"}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button className="textlink" onClick={() => ask(true)}>
+            Request cancellation
+          </button>
+        ))}
       {error && <p className="error">{error}</p>}
     </div>
   );
@@ -1273,6 +1317,9 @@ function Account() {
         <>
           <h2>Hi, {user.name}</h2>
           <p>{user.email}</p>
+          {hosted && (
+            <p>Signed in with Google. Your orders are saved to this account.</p>
+          )}
           {hosted && !user.verified && (
             <button
               type="button"
@@ -1362,7 +1409,9 @@ function LatestOrder() {
             })}
           </small>
         </div>
-        <span className="badge">{latest.status}</span>
+        <span className="badge">
+          {reviewPending(latest) ? "In review" : latest.status}
+        </span>
         <ChevronRight size={18} />
       </div>
     </a>
@@ -1546,10 +1595,11 @@ function Information({ page }) {
       </p>
       <h3>Returns & cancellations</h3>
       <p>
-        Cancel a confirmed cash-on-delivery order on the tracking page before
-        packing starts. For other changes or if an item is damaged or incorrect,{" "}
-        <a href="#/contact">contact us</a> within seven days of delivery with
-        your order number to request a replacement or refund.
+        Request cancellation in <a href="#/orders">Your orders</a> before
+        dispatch. Shipping pauses during review. The order is cancelled only if
+        the store approves. For other changes or if an item is damaged or
+        incorrect, <a href="#/contact">contact us</a> within seven days of
+        delivery with your order number to request a replacement or refund.
       </p>
       <h3>Sticker care</h3>
       <p>
@@ -1562,8 +1612,8 @@ function Information({ page }) {
         and messages to handle support requests. This browser stores your cart,
         wishlist and a session that lets you see past orders. Anyone using the
         same browser profile may see those orders. On a shared device, sign out
-        or forget guest orders from <a href="#/orders">Your orders</a>. Contact
-        us for data access or deletion requests.
+        from My account when you finish. Contact us for data access or deletion
+        requests.
       </p>
     </div>
   );
@@ -1744,7 +1794,7 @@ function Paid() {
     </div>
   );
 }
-function App() {
+function App({ customer }) {
   const [hash, setHash] = useState(location.hash),
     [panel, open] = useState(""),
     [rawCart, setCart] = useSaved("stick-bag", []),
@@ -1756,7 +1806,7 @@ function App() {
     [orders, setOrders] = useState(null),
     [orderError, failOrders] = useState(""),
     [refresh, reload] = useState(0),
-    [user, setUser] = useState(null),
+    [user, setUser] = useState(customer || null),
     [savedCode, setCode] = useSaved("club-coupon", ""),
     [online, setOnline] = useState(false);
 
@@ -1825,9 +1875,15 @@ function App() {
     setOrders(null);
     failOrders(message);
   }
-  useSubscription((service) => service.watchSession(setUser), []);
+
   useSubscription(
-    (service) => service.subscribe("orders", {}, receiveOrders, historyError),
+    (service) =>
+      service.subscribe(
+        "orders",
+        { uid: customer?.id },
+        receiveOrders,
+        historyError,
+      ),
     [],
     historyError,
   );
@@ -2038,4 +2094,12 @@ function App() {
     </ctx.Provider>
   );
 }
-createRoot(document.getElementById("root")).render(<App />);
+createRoot(document.getElementById("root")).render(
+  hosted ? (
+    <CustomerGate>
+      {(customer) => <App key={customer.id} customer={customer} />}
+    </CustomerGate>
+  ) : (
+    <App />
+  ),
+);

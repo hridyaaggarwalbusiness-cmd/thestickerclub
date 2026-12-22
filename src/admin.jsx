@@ -71,6 +71,7 @@ import {
   paid,
   collected,
   stages,
+  reviewPending,
   transitions,
 } from "./operations";
 import "./admin.css";
@@ -493,10 +494,15 @@ function Workspace({
     const known = previous.current;
     if (known) {
       const added = data.orders.filter((o) => !known.has(keyOf(o)));
-      if (added.length === 1) say("New order from " + added[0].shipping.name);
+      if (data.orders.some((o) => reviewPending(o) && !known.get(keyOf(o))))
+        say("Cancellation request received");
+      else if (added.length === 1)
+        say("New order from " + added[0].shipping.name);
       else if (added.length) say(added.length + " new orders");
     }
-    previous.current = new Set(data.orders.map(keyOf));
+    previous.current = new Map(
+      data.orders.map((o) => [keyOf(o), reviewPending(o)]),
+    );
   }, [data]);
   useEffect(() => {
     const update = () => {
@@ -518,6 +524,7 @@ function Workspace({
   const orders = data?.orders || [],
     messages = data?.messages || [],
     pending = orders.filter((o) => o.status === "Confirmed").length,
+    reviews = orders.filter(reviewPending).length,
     unread = messages.filter((m) => !m.closed).length;
   useEffect(() => {
     document.title =
@@ -693,6 +700,19 @@ function Workspace({
             <Icon icon={Mail} label="Open inbox" onClick={() => go("Inbox")} />
           </header>
           <div className="content" key={page}>
+            {!!reviews && (
+              <button
+                className="reviewQueue"
+                onClick={() => {
+                  filter("Cancellation requests");
+                  go("Orders");
+                }}
+              >
+                <Clock /> {reviews} cancellation{" "}
+                {reviews === 1 ? "request" : "requests"} awaiting review{" "}
+                <ArrowRight />
+              </button>
+            )}
             {data && !connected && (
               <p role="alert">
                 Offline · Showing the last update. Changes are paused until
@@ -1062,6 +1082,7 @@ function OrderTable({ rows, compact = false }) {
                 </td>
                 <td>
                   <Tag value={o.status} />
+                  {reviewPending(o) && <small>Cancellation requested</small>}
                 </td>
                 {!compact && (
                   <td>
@@ -1113,7 +1134,9 @@ function Orders() {
     [pay, pick] = useState("All payments");
   const rows = orders.filter(
     (o) =>
-      (preset === "All statuses" || preset === o.status) &&
+      (preset === "All statuses" ||
+        preset === o.status ||
+        (preset === "Cancellation requests" && reviewPending(o))) &&
       (!from || dateKey(o.created) >= from) &&
       (!to || dateKey(o.created) <= to) &&
       match(
@@ -1161,7 +1184,7 @@ function Orders() {
             value={preset}
             onChange={(e) => filter(e.target.value)}
           >
-            {["All statuses", ...stages].map((s) => (
+            {["All statuses", "Cancellation requests", ...stages].map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>
@@ -1225,6 +1248,38 @@ function OrderPanel({ o }) {
         <Tag value={o.status} />
       </div>
       <h3 className="long">{o.id}</h3>
+      {reviewPending(o) && (
+        <div className="piece reviewBox">
+          <h3>Cancellation requested</h3>
+          <small>{when(o.cancelRequested, true)}</small>
+          <p>
+            Fulfillment is on hold. Approve to cancel this order or decline to
+            resume fulfillment. The customer will see your decision in Your
+            orders.
+          </p>
+          <div className="tools">
+            <button
+              className="danger"
+              disabled={busy}
+              onClick={() =>
+                confirm("Approve this request and cancel the order?") &&
+                act("approve")
+              }
+            >
+              Approve cancellation
+            </button>
+            <button
+              disabled={busy}
+              onClick={() =>
+                confirm("Decline the request and resume fulfillment?") &&
+                act("decline")
+              }
+            >
+              Decline request
+            </button>
+          </div>
+        </div>
+      )}
       <small>
         {when(o.created, true)} ·{" "}
         {o.method === "cod" ? "Cash on delivery" : "Online payment"}
@@ -1278,6 +1333,15 @@ function OrderPanel({ o }) {
         <h3>Order history</h3>
         {Object.entries({
           Confirmed: o.created,
+          ...(o.cancelRequested && {
+            "Cancellation requested": o.cancelRequested,
+          }),
+          ...(o.cancelDeclined && {
+            "Cancellation declined": o.cancelDeclined,
+          }),
+          ...(o.cancelApproved && {
+            "Cancellation approved": o.cancelApproved,
+          }),
           ...o.history,
           ...(o.status !== "Confirmed" && !o.history?.[o.status]
             ? { [o.status]: null }
@@ -1297,27 +1361,28 @@ function OrderPanel({ o }) {
           </p>
         )}
         <div className="tools noPrint">
-          {transitions(o.status).map((t) => (
-            <button
-              key={t}
-              disabled={busy}
-              className={
-                ["Cancelled", "Returned"].includes(t) ? "danger" : "gold"
-              }
-              onClick={() => {
-                if (
-                  confirm(
-                    "Change this order to " +
-                      t +
-                      "? This updates the customer’s tracking view.",
+          {!reviewPending(o) &&
+            transitions(o.status).map((t) => (
+              <button
+                key={t}
+                disabled={busy}
+                className={
+                  ["Cancelled", "Returned"].includes(t) ? "danger" : "gold"
+                }
+                onClick={() => {
+                  if (
+                    confirm(
+                      "Change this order to " +
+                        t +
+                        "? This updates the customer’s tracking view.",
+                    )
                   )
-                )
-                  act("status", { status: t });
-              }}
-            >
-              {t === "Cancelled" ? "Cancel order" : "Mark " + t}
-            </button>
-          ))}
+                    act("status", { status: t });
+                }}
+              >
+                {t === "Cancelled" ? "Cancel order" : "Mark " + t}
+              </button>
+            ))}
         </div>
       </div>
       <div className="piece">
@@ -1382,7 +1447,7 @@ function OrderPanel({ o }) {
           </form>
         )}
       </div>
-      {!["Cancelled", "Returned"].includes(o.status) && (
+      {!reviewPending(o) && !["Cancelled", "Returned"].includes(o.status) && (
         <form
           className="piece noPrint"
           onSubmit={(e) => {

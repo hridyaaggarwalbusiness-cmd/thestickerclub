@@ -1429,3 +1429,29 @@ dd {
 .gate .brand img {
   width: 74px;
 }
+
+button.reviewQueue,
+.piece.reviewBox {
+  background: #fff1cc;
+  color: #513310;
+  border: 1px solid #edcf84;
+  border-radius: 14px;
+  padding: 16px;
+  margin-bottom: 18px;
+}
+button.reviewQueue {
+  width: 100%;
+  height: auto;
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: flex-start;
+  text-align: left;
+  white-space: normal;
+}
+.reviewQueue svg:last-child {
+  margin-left: auto;
+}
+.reviewBox .tools {
+  flex-wrap: wrap;
+}

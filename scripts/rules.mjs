@@ -100,15 +100,13 @@ variant[".validate"] +=
   ".exists() && !newData.hasChild('img') && !newData.hasChild('name') && " +
   match(base, ["id", "size", "unit"]) +
   "))";
-const stage =
-  "((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && (newData.val() == 'Shipped' || newData.val() == 'Cancelled')) || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))";
+const eligible =
+  "(data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing')";
+const pending =
+  "(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists())";
+const stage = `((${eligible} && newData.val() == 'Cancelled') || (data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))`;
 const status = {
-  ".write":
-    "auth != null && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((" +
-    manager +
-    ") && " +
-    stage +
-    "))",
+  ".write": `(${manager}) && (!${pending} || newData.parent().child('cancelApproved').exists()) && newData.parent().child('history').child(newData.val()).exists() && ${stage}`,
   ".validate": "data.exists() || newData.val() == 'Confirmed'",
 };
 const receipt = shape({
@@ -171,19 +169,33 @@ receipt[".validate"] +=
 receipt[".read"] = "auth != null";
 for (const key of ["tracking", "carrier"])
   receipt[key] = {
-    ".write": manager + " && data.parent().exists()",
+    ".write": manager + " && data.parent().exists() && !" + pending,
     ".validate":
       "(" + manager + ") && newData.isString() && newData.val().length <= 90",
   };
 receipt.history = {
   $step: {
-    ".write":
-      "auth != null && !data.exists() && ((" +
-      manager +
-      ") || $step == 'Cancelled')",
+    ".write": `!data.exists() && (${manager})`,
     ".validate":
       "newData.val() == now && newData.parent().parent().child('status').val() == $step && data.parent().parent().exists() && data.parent().parent().child('status').val() != $step",
   },
+};
+// A cancellation request never overwrites fulfillment. Decide once, with
+// the approval, status and history timestamp committed in a single update.
+receipt.cancelRequested = {
+  ".write": `auth != null && auth.uid == data.parent().parent().child('uid').val() && !data.exists() && newData.exists() && ${eligible}`,
+  ".validate": "data.parent().exists() && newData.val() == now",
+};
+const decide = `(${manager}) && ${pending} && ${eligible} && !data.exists() && newData.exists()`;
+receipt.cancelApproved = {
+  ".write": decide,
+  ".validate":
+    "data.parent().exists() && newData.val() == now && newData.parent().child('status').val() == 'Cancelled'",
+};
+receipt.cancelDeclined = {
+  ".write": decide,
+  ".validate":
+    "data.parent().exists() && newData.val() == now && newData.parent().child('status').val() == data.parent().child('status').val()",
 };
 const orders = {
   ".indexOn": ["uid"],
@@ -193,7 +205,7 @@ const orders = {
     "))",
   $key: {
     ".write":
-      "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/)",
+      "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/) && auth.token.firebase.sign_in_provider == 'google.com'",
     ...shape({ uid: valid("newData.val() == auth.uid"), receipt, shipping }),
   },
 };

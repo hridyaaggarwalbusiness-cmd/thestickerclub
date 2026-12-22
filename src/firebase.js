@@ -2,7 +2,12 @@ import { initializeApp } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
   getAuth,
-  signInAnonymously,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signInWithCredential,
+  linkWithPopup,
+  setPersistence,
+  browserLocalPersistence,
   signOut,
   signInWithEmailAndPassword,
   updateProfile,
@@ -32,7 +37,7 @@ import {
   terms,
   defaults,
 } from "./catalog";
-import { changeConfig, orderChange } from "./operations";
+import { changeConfig, orderChange, canRequest } from "./operations";
 
 let services;
 async function start() {
@@ -48,11 +53,19 @@ async function start() {
     "https://stickkerclub-default-rtdb.asia-southeast1.firebasedatabase.app",
   );
   await auth.authStateReady();
+  // Keep refresh credentials in Firebase's per-origin persistence.
+  await setPersistence(auth, browserLocalPersistence);
   return { auth, db };
 }
 const ready = () => (services ??= start());
 const addressEmail = (value) => value.trim().toLowerCase();
 const errorMap = {
+  "auth/popup-closed-by-user":
+    "Sign-in was closed. Choose Continue with Google to try again.",
+  "auth/popup-blocked": "Allow pop-ups for this shop, then try again.",
+  "auth/cancelled-popup-request": "Please use the most recent sign-in window.",
+  "auth/account-exists-with-different-credential":
+    "An account already uses this email. Please contact store support.",
   "auth/email-already-in-use":
     "This email is already registered. Please sign in.",
   "auth/invalid-email": "Please check your email address.",
@@ -97,6 +110,55 @@ async function profile(auth, db) {
     pendingManager: !!u.email && grant === u.email && !u.emailVerified,
     manager,
   };
+}
+
+// The shop requires a Google-authenticated session. Admin authentication
+// uses its own origin and the existing manager grants.
+export async function watchCustomer(callback, fail) {
+  const { auth } = await ready();
+  return onIdTokenChanged(auth, async (u) => {
+    if (!u || u.isAnonymous) return callback(null, !!u);
+    try {
+      const token = await u.getIdTokenResult();
+      if (auth.currentUser !== u) return;
+      callback(
+        token.signInProvider === "google.com"
+          ? {
+              id: u.uid,
+              email: u.email,
+              name: u.displayName || u.email?.split("@")[0] || "Shopper",
+              verified: true,
+            }
+          : null,
+        false,
+      );
+    } catch (e) {
+      if (auth.currentUser === u) fail(friendly(e));
+    }
+  });
+}
+export async function googleLogin(idToken) {
+  const { auth } = await ready();
+  try {
+    if (idToken) {
+      await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    } else if (auth.currentUser?.isAnonymous) {
+      // Preserve the guest UID when Google creates a new account. An existing
+      // Google account retains its own history, never merge based on email.
+      try {
+        await linkWithPopup(auth.currentUser, new GoogleAuthProvider());
+      } catch (e) {
+        const credential = GoogleAuthProvider.credentialFromError(e);
+        if (e.code !== "auth/credential-already-in-use" || !credential) throw e;
+        await signInWithCredential(auth, credential);
+      }
+    } else {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    }
+    localStorage.removeItem("club-signed-out");
+  } catch (e) {
+    throw Error(friendly(e));
+  }
 }
 
 export async function connection(callback) {
@@ -146,6 +208,9 @@ function receipt(record, email, key) {
     tracking: record.tracking,
     carrier: record.carrier,
     history: record.history,
+    cancelRequested: record.cancelRequested,
+    cancelApproved: record.cancelApproved,
+    cancelDeclined: record.cancelDeclined,
     method: "cod",
     status: record.status,
     created: record.created,
@@ -214,12 +279,11 @@ export async function subscribe(type, params, callback, onError) {
     return stop;
   }
   if (type === "orders") {
-    // Firebase restores both guest and registered identities across visits.
-    // Never create a session just for browsing or query by checkout email.
+    // Bind the listener to the mounted customer, including across tab changes.
     let stop;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
       stop?.();
-      if (!user) return callback([]);
+      if (!user || user.uid !== params.uid) return callback([]);
       callback(null);
       stop = onValue(
         owned(db, user.uid),
@@ -267,6 +331,8 @@ async function execute(endpoint, b) {
   if (endpoint === "forget" && !auth.currentUser?.isAnonymous)
     throw Error("This guest session has already ended.");
   if (endpoint === "logout" || endpoint === "forget") {
+    localStorage.setItem("club-signed-out", "1");
+    window.google?.accounts?.id?.disableAutoSelect();
     await signOut(auth);
     return { user: null };
   }
@@ -276,7 +342,7 @@ async function execute(endpoint, b) {
   if (endpoint === "config") return (await get(ref(db, "shop"))).val() || {};
   if (endpoint.startsWith("art/") && /^art\/[a-z0-9-]+$/.test(endpoint))
     return (await get(ref(db, endpoint))).val();
-  if (!auth.currentUser) await signInAnonymously(auth);
+  if (!auth.currentUser) throw Error("Sign in to continue.");
   const uid = auth.currentUser.uid;
   if (endpoint === "orders" && b) {
     const { items, code, address, method, key } = b;
@@ -320,11 +386,16 @@ async function execute(endpoint, b) {
     if (!record || record.id !== b.id.trim().toUpperCase())
       throw Error("Check your order number and checkout email.");
     if (endpoint === "cancel") {
-      await update(ref(db, path), {
-        status: "Cancelled",
-        "history/Cancelled": serverTimestamp(),
-      });
-      record.status = "Cancelled";
+      if (!canRequest(receipt(record, b.email, key)))
+        throw Error(
+          "This order is no longer eligible for a cancellation request.",
+        );
+      await set(ref(db, path + "/cancelRequested"), serverTimestamp());
+      return receipt(
+        (await get(ref(db, path))).val(),
+        addressEmail(b.email),
+        key,
+      );
     }
     return receipt(record, addressEmail(b.email), key);
   }

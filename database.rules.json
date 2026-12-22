@@ -16,7 +16,7 @@
       ],
       ".read": "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )))",
       "$key": {
-        ".write": "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/)",
+        ".write": "auth != null && !data.exists() && newData.exists() && $key.matches(/^[a-f0-9]{64}$/) && auth.token.firebase.sign_in_provider == 'google.com'",
         ".validate": "newData.hasChildren(['uid','receipt','shipping'])",
         "uid": {
           ".validate": "newData.val() == auth.uid"
@@ -60,7 +60,7 @@
             ".validate": "newData.isNumber() && newData.val() == now"
           },
           "status": {
-            ".write": "auth != null && ((data.val() == 'Confirmed' && newData.val() == 'Cancelled') || ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && ((data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && (newData.val() == 'Shipped' || newData.val() == 'Cancelled')) || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))))",
+            ".write": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && (!(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists()) || newData.parent().child('cancelApproved').exists()) && newData.parent().child('history').child(newData.val()).exists() && (((data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing') && newData.val() == 'Cancelled') || (data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))",
             ".validate": "data.exists() || newData.val() == 'Confirmed'"
           },
           "$other": {
@@ -89,18 +89,30 @@
           },
           ".read": "auth != null",
           "tracking": {
-            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists()",
+            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists() && !(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists())",
             ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && newData.isString() && newData.val().length <= 90"
           },
           "carrier": {
-            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists()",
+            ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ) && data.parent().exists() && !(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists())",
             ".validate": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && newData.isString() && newData.val().length <= 90"
           },
           "history": {
             "$step": {
-              ".write": "auth != null && !data.exists() && ((auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) || $step == 'Cancelled')",
+              ".write": "!data.exists() && (auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) ))",
               ".validate": "newData.val() == now && newData.parent().parent().child('status').val() == $step && data.parent().parent().exists() && data.parent().parent().child('status').val() != $step"
             }
+          },
+          "cancelRequested": {
+            ".write": "auth != null && auth.uid == data.parent().parent().child('uid').val() && !data.exists() && newData.exists() && (data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing')",
+            ".validate": "data.parent().exists() && newData.val() == now"
+          },
+          "cancelApproved": {
+            ".write": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && (data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists()) && (data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing') && !data.exists() && newData.exists()",
+            ".validate": "data.parent().exists() && newData.val() == now && newData.parent().child('status').val() == 'Cancelled'"
+          },
+          "cancelDeclined": {
+            ".write": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && (data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists()) && (data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing') && !data.exists() && newData.exists()",
+            ".validate": "data.parent().exists() && newData.val() == now && newData.parent().child('status').val() == data.parent().child('status').val()"
           }
         },
         "shipping": {

@@ -153,8 +153,28 @@ export function changeConfig(b) {
   }
   throw Error("Invalid setting.");
 }
+export const reviewPending = (o) =>
+  !!o.cancelRequested && !o.cancelApproved && !o.cancelDeclined;
+export const canRequest = (o) =>
+  o.method === "cod" &&
+  ["Confirmed", "Packing"].includes(o.status) &&
+  !o.cancelRequested;
 export function orderChange(o, b, now) {
   const { action, status, tracking = "", carrier = "", note = "", amount } = b;
+  if (action === "approve" || action === "decline") {
+    requireValue(
+      reviewPending(o) && ["Confirmed", "Packing"].includes(o.status),
+      "This request is no longer pending.",
+    );
+    if (action === "decline") return { cancelDeclined: now };
+    return {
+      cancelApproved: now,
+      status: "Cancelled",
+      history: { ...o.history, Cancelled: now },
+    };
+  }
+  if (reviewPending(o) && action !== "note")
+    throw Error("Review the cancellation request before continuing.");
   if (action === "status" || !action) {
     requireValue(
       transitions(o.status).includes(status),

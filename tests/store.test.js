@@ -100,12 +100,33 @@ test(
       assert.equal((await send("track", track)).status, status);
     }
     await send("cancel", track, 400);
+    for (const action of ["approve", "decline"]) {
+      const { id } = await send("orders", { ...body, key: randomUUID() });
+      const lookup = { id, email: address.email };
+      const pending = await send("cancel", lookup);
+      assert.equal(pending.status, "Confirmed");
+      assert.ok(pending.cancelRequested);
+      await send("cancel", lookup, 400);
+      await send("manage/status", { id, status: "Packing" }, 400);
+      await send("manage/status", { id, action });
+      await send("manage/status", { id, action }, 400);
+      const resolved = await send("track", lookup);
+      assert.equal(
+        resolved.status,
+        action === "approve" ? "Cancelled" : "Confirmed",
+      );
+      assert.ok(
+        action === "approve"
+          ? resolved.cancelApproved
+          : resolved.cancelDeclined,
+      );
+    }
     await send("logout", {});
     await send("orders", undefined, 401);
     const guest = await send("orders", { ...body, key: randomUUID() });
     assert.equal(
       (await send("cancel", { id: guest.id, email: address.email })).status,
-      "Cancelled",
+      "Confirmed",
     );
   },
 );

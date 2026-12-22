@@ -5,7 +5,7 @@ import Stripe from "stripe";
 import { scrypt, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
 import { sql, receipt } from "./db.js";
-import { changeConfig, orderChange } from "./src/operations.js";
+import { changeConfig, orderChange, canRequest } from "./src/operations.js";
 import { totals, configure, orderLine } from "./src/catalog.js";
 const app = express(),
   dev = process.argv.includes("--dev"),
@@ -391,14 +391,24 @@ app.post(["/api/track", "/api/cancel"], limit(60), (req, res) => {
   )
     failure("No matching order. Check your order number and email.", 404);
   if (req.path.endsWith("cancel")) {
-    const r = sql(
-      "UPDATE orders SET status='Cancelled' WHERE id=? AND method='cod' AND status='Confirmed'",
-    ).run(row.id);
-    if (r.changes) publish("manage");
-    if (!r.changes && row.status !== "Cancelled")
-      failure(
-        "This order can no longer be cancelled online. Please contact support.",
-      );
+    const owns = row.uid
+      ? req.user?.id === row.uid
+      : req.guest &&
+        sql(
+          "SELECT 1 FROM guest_orders WHERE order_id=? AND token=? AND expires>?",
+        ).get(row.id, req.sid, Date.now());
+    if (!owns) failure("Open this order from the account that placed it.", 403);
+    if (!canRequest(receipt(row)))
+      failure("This order is no longer eligible for a cancellation request.");
+    const ops = JSON.parse(
+      sql("SELECT value FROM ops WHERE id=?").get(row.id)?.value || "{}",
+    );
+    ops.public = { ...ops.public, cancelRequested: Date.now() };
+    sql("INSERT OR REPLACE INTO ops VALUES(?,?)").run(
+      row.id,
+      JSON.stringify(ops),
+    );
+    publish("manage");
   }
   res.json(receipt(getOrder(row.id)));
 });

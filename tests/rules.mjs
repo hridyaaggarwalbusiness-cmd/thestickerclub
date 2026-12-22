@@ -39,7 +39,12 @@ const seed = async (path, body) => {
   if (!r.ok) throw Error(await r.text());
 };
 const apps = [];
-function session(uid, verified = true, email = uid + "@example.com") {
+function session(
+  uid,
+  verified = true,
+  email = uid + "@example.com",
+  provider = "google.com",
+) {
   const app = initializeApp(
     { projectId: ns, databaseURL: "https://" + ns + ".firebaseio.com" },
     uid + "-" + apps.length,
@@ -49,6 +54,7 @@ function session(uid, verified = true, email = uid + "@example.com") {
   connectDatabaseEmulator(db, "127.0.0.1", port, {
     mockUserToken: {
       sub: uid,
+      firebase: { sign_in_provider: provider },
       email,
       email_verified: verified,
     },
@@ -92,6 +98,17 @@ try {
   });
   const path = "orders/" + "a".repeat(64);
   const next = "orders/" + "b".repeat(64);
+  await deny(
+    set(ref(session("shopper", true, undefined, "anonymous"), path), order()),
+  );
+  await deny(
+    set(ref(session("shopper", true, undefined, "password"), path), order()),
+  );
+  for (const field of ["cancelRequested", "cancelDeclined", "cancelApproved"]) {
+    const forged = order();
+    forged.receipt[field] = serverTimestamp();
+    await deny(set(ref(user, path), forged));
+  }
   await set(ref(user, path), order());
   const pending = session("invited", false),
     wrong = session("invited", true, "wrong@example.com"),
@@ -148,15 +165,39 @@ try {
     calculate(125, correct.receipt.terms).total,
     totals([line], "SAVE").total,
   );
-  await update(ref(user, next + "/receipt"), {
+  const at = (db, k = next) => ref(db, k + "/receipt");
+  const request = { cancelRequested: serverTimestamp() };
+  const cancel = {
     status: "Cancelled",
     "history/Cancelled": serverTimestamp(),
-  });
+  };
+  await deny(update(at(user), cancel));
+  await deny(update(at(other), request));
+  await update(at(user), request);
+  await deny(update(at(user), request));
+  await deny(update(at(user), { cancelRequested: null }));
+  await deny(
+    update(at(user), { ...cancel, cancelApproved: serverTimestamp() }),
+  );
+  await deny(update(at(admin), cancel));
+  await deny(
+    update(at(admin), {
+      status: "Packing",
+      "history/Packing": serverTimestamp(),
+    }),
+  );
+  await deny(update(at(admin), { cancelApproved: serverTimestamp() }));
+  await update(at(admin), { ...cancel, cancelApproved: serverTimestamp() });
+  await deny(update(at(admin), { cancelDeclined: serverTimestamp() }));
   await update(ref(admin), {
     [path + "/receipt/status"]: "Packing",
     [path + "/receipt/history/Packing"]: serverTimestamp(),
     ["ops/" + "a".repeat(64) + "/version"]: 1,
   });
+  await update(at(user, path), request);
+  await deny(update(at(user, path), { cancelDeclined: serverTimestamp() }));
+  await update(at(admin, path), { cancelDeclined: serverTimestamp() });
+  await deny(update(at(user, path), request));
   await update(ref(admin, path + "/receipt"), {
     tracking: "TRACK123",
     carrier: "Sample",
