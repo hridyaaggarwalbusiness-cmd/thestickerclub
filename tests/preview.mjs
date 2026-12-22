@@ -31,7 +31,7 @@ try {
         backend.push(new URL(req.url()).pathname);
     });
     if (!remote) await p.clock.setFixedTime(new Date("2026-12-21T23:00:00Z"));
-    await p.goto(url);
+    await p.goto(url + "?preview");
     await p.locator(".demoNotice").waitFor();
     await p.locator(".chart").waitFor();
     await p.evaluate(() => document.fonts.ready);

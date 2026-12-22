@@ -3,18 +3,20 @@ import { configure } from "./catalog";
 export { hosted, cloud, api, useSubscription };
 const hosted = import.meta.env.MODE === "firebase";
 const cloud = () => import("./firebase");
-function useSubscription(start, dependencies) {
+function useSubscription(start, dependencies, onError) {
   useEffect(() => {
     if (!hosted || !start) return;
     let active = true,
       release;
     cloud()
-      .then((service) => start(service))
+      .then((service) => (active ? start(service) : undefined))
       .then((stop) => {
         if (!active) stop?.();
         else release = stop;
       })
-      .catch(() => {});
+      .catch((e) => {
+        if (active) onError?.(e.message);
+      });
     return () => {
       active = false;
       release?.();
@@ -40,49 +42,47 @@ async function api(endpoint, body) {
   return data;
 }
 
+// Local Express sends invalidations only. Each snapshot still needs its
+// own authenticated request, including after the browser reconnects.
+export function watchLocal(topic, receive, fail, connection) {
+  let sequence = 0;
+  const refresh = async () => {
+    const request = ++sequence;
+    try {
+      const data = await api(topic);
+      if (request === sequence) receive(data);
+    } catch (e) {
+      if (request === sequence) fail(e.message);
+    }
+  };
+  const events = new EventSource("/api/" + topic + "/events");
+  events.onmessage = refresh;
+  events.onopen = () => connection?.(true);
+  events.onerror = () => {
+    connection?.(false);
+    refresh();
+  };
+  window.addEventListener("focus", refresh);
+  return () => {
+    sequence++;
+    events.close();
+    window.removeEventListener("focus", refresh);
+  };
+}
+
 export function useConfig() {
   const [revision, refresh] = useState(0);
+  const [configError, fail] = useState("");
+  function receive(data) {
+    configure(data);
+    refresh((v) => v + 1);
+    fail("");
+  }
+  useSubscription((s) => s.subscribe("config", null, receive, fail), [], fail);
   useEffect(() => {
-    let active = true,
-      stop,
-      last;
-    function receive(data) {
-      const key = JSON.stringify(data);
-      if (active && key !== last) {
-        last = key;
-        configure(data);
-        refresh((v) => v + 1);
-      }
-    }
-    if (hosted)
-      cloud()
-        .then((m) => m.subscribe("config", null, receive, () => {}))
-        .then((f) => {
-          if (active) stop = f;
-          else f();
-        })
-        .catch(() => {});
-    else {
-      const poll = () =>
-        api("config")
-          .then(receive)
-          .catch(() => {});
-      poll();
-      const timer = setInterval(poll, 8000);
-      window.addEventListener("focus", poll);
-      window.addEventListener("config-saved", poll);
-      stop = () => {
-        clearInterval(timer);
-        window.removeEventListener("focus", poll);
-        window.removeEventListener("config-saved", poll);
-      };
-    }
-    return () => {
-      active = false;
-      stop?.();
-    };
+    if (!hosted) return watchLocal("config", receive, fail);
   }, []);
-  return revision;
+  return { revision, configError };
 }
 const cache = new Map();
 export function Artwork({ src, ...props }) {

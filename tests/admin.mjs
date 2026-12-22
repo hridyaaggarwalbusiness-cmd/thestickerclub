@@ -71,11 +71,22 @@ try {
   await p.getByText(/needs manager access/).waitFor();
   for (const path of ["config", "status", "message"])
     assert.equal((await request("manage/" + path, {}))[0], 403);
+  assert.equal((await request("manage/events"))[0], 403);
   await click("Sign out");
   await p.waitForSelector("[name=password]");
   execFileSync(process.execPath, ["manage.js", "grant", creds.email], { env });
   await fill(creds);
   await click("Sign in");
+  const shop = await browser.newPage({ viewport: { width: 390, height: 878 } });
+  shop.on("pageerror", (e) => errors.push(e.message));
+  shop.setDefaultTimeout(6500);
+  await shop.goto(base);
+
+  await shop.locator(".store .card").first().waitFor();
+  const uploaded = shop
+    .locator(".store .card")
+    .filter({ hasText: "Night garden" });
+  assert.equal(await uploaded.count(), 0);
   await click("Add sticker");
   const panel = p.locator("dialog");
   await p.locator("input[type=file]").setInputFiles("public/stickers/koi.webp");
@@ -89,6 +100,11 @@ try {
   await click("Nature");
   await click("Save sticker");
   await panel.waitFor({ state: "hidden" });
+  await uploaded.waitFor();
+  await uploaded.scrollIntoViewIfNeeded();
+  await uploaded.locator('img[src^="data:image/webp"]').waitFor();
+  assert.match(await uploaded.innerText(), /₹100/);
+  console.log("New listing and artwork received on open mobile storefront");
   await route("coupons");
   await click("New coupon");
   await fill({ code: "NIGHT20", amount: 20, minimum: 50 });
@@ -99,10 +115,6 @@ try {
   await p.locator("[name=promo]").selectOption("NIGHT20");
   await click("Save settings");
   await p.getByText("Store settings saved").waitFor();
-  const shop = await browser.newPage({ viewport: { width: 390, height: 878 } });
-  shop.on("pageerror", (e) => errors.push(e.message));
-  shop.setDefaultTimeout(6500);
-  await shop.goto(base);
   await shop.getByText("NIGHT20", { exact: true }).first().waitFor();
   await shop.locator(".announcement button").click();
   await click("Add Night garden to cart", shop);
@@ -110,12 +122,15 @@ try {
   await shop.getByText("Proceed to Checkout").click();
   await fill(address, shop);
   assert.match(await shop.locator(".bill").innerText(), /₹113/);
+  await route("orders");
+  await p.getByText("Live", { exact: true }).first().waitFor();
   await click("Place Order", shop);
   await shop.waitForSelector(".order");
   const id = await shop.locator(".order .row b").first().innerText();
   console.log("Manager gate, upload, coupon, rates and checkout passed");
-  await route("orders");
-  await p.reload();
+  await p.getByText("#" + id.slice(-8), { exact: true }).waitFor();
+  await p.getByText("New order from Demo Buyer", { exact: true }).waitFor();
+  console.log("Matching order and notification received on open dashboard");
   await p.locator("td button").first().click();
   await fill({ carrier: "Demo Courier", tracking: "TRACK700" });
   await click("Save tracking");
@@ -152,13 +167,29 @@ try {
     "Fulfilment, tracking, notes, payments, refund, summary and export passed",
   );
   await p.setViewportSize({ width: 390, height: 855 });
+  await p.locator(".sync").waitFor();
+  assert.equal(await p.locator(".sync").innerText(), "Live");
+  assert.equal(
+    await p.evaluate(() => document.documentElement.scrollWidth),
+    390,
+  );
+  const viewer = await browser.newPage();
+  viewer.setDefaultTimeout(6500);
+  viewer.on("pageerror", (e) => errors.push(e.message));
+  await viewer.goto(base);
+  await viewer.getByLabel("Preview Night garden", { exact: true }).waitFor();
+  const listing = viewer
+    .locator(".store .card")
+    .filter({ hasText: "New name" });
   await route("stickers");
   await p.getByText("Night garden").click();
   await fill({ 7: 250, name: "New name" });
   await click("Save sticker");
+  await listing.getByText("₹250", { exact: true }).waitFor();
   await p.getByText("New name").click();
   await click("Delete");
   await panel.waitFor({ state: "hidden" });
+  await listing.waitFor({ state: "detached" });
   await shop.reload();
   await shop.getByText("₹113", { exact: true }).first().waitFor();
   assert.equal(
@@ -173,6 +204,10 @@ try {
   await p.locator("select[name=state]").selectOption("Live");
   await click("Restore sticker");
   await panel.waitFor({ state: "hidden" });
+  await listing.waitFor();
+  console.log(
+    "Open storefront received rename, new price, removal and restoration",
+  );
   await route("inbox");
   await click("Mark resolved");
   await click("Resolved");

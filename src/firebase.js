@@ -164,34 +164,46 @@ export async function subscribe(type, params, callback, onError) {
   if (type === "config")
     return onValue(ref(db, "shop"), (s) => callback(s.val() || {}), fail);
   if (type === "manage") {
-    const result = { messages: [], orders: [] };
-    const listeners = ["orders", "messages", "ops", "resolved"].map(
-      (collection) =>
-        onValue(
-          ref(db, collection),
-          (s) => {
-            result[collection] =
-              collection === "orders"
-                ? ordersFrom(s)
-                : collection === "messages"
-                  ? messagesFrom(s)
-                  : s.val() || {};
-            if (result.ops && result.resolved)
-              callback({
-                orders: result.orders.map((o) => ({
-                  ...o,
-                  ...result.ops[o.key],
-                })),
-                messages: result.messages.map((m) => ({
-                  ...m,
-                  closed: !!result.resolved[m.id],
-                })),
-              });
-          },
-          fail,
-        ),
+    // Wait for all four initial snapshots so reconnecting never flashes
+    // an empty queue or announces an old order as new.
+    const result = {};
+    const collections = ["orders", "messages", "ops", "resolved"];
+    let active = true;
+    const listeners = collections.map((collection) =>
+      onValue(
+        ref(db, collection),
+        (s) => {
+          if (!active) return;
+          result[collection] =
+            collection === "orders"
+              ? ordersFrom(s)
+              : collection === "messages"
+                ? messagesFrom(s)
+                : s.val() || {};
+          if (collections.every((name) => Object.hasOwn(result, name)))
+            callback({
+              orders: result.orders.map((o) => ({
+                ...o,
+                ...result.ops[o.key],
+              })),
+              messages: result.messages.map((m) => ({
+                ...m,
+                closed: !!result.resolved[m.id],
+              })),
+            });
+        },
+        (error) => {
+          if (!active) return;
+          stop();
+          fail(error);
+        },
+      ),
     );
-    return () => listeners.forEach((unsubscribe) => unsubscribe());
+    function stop() {
+      active = false;
+      listeners.forEach((unsubscribe) => unsubscribe());
+    }
+    return stop;
   }
   if (type === "orders")
     return onValue(
@@ -304,7 +316,7 @@ async function execute(endpoint, b) {
     if (b.art && value.img?.startsWith("art:"))
       patch["art/" + value.img.slice(4)] = b.art;
     await update(ref(db), patch);
-    return (await get(ref(db, "shop"))).val() || {};
+    return { saved: true };
   }
   if (endpoint === "manage/message") {
     if (!/^[a-z0-9_-]{20}$/i.test(b.id)) throw Error("Invalid message.");

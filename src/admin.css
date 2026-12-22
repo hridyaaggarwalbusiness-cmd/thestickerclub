@@ -1084,11 +1084,16 @@ dd {
   header {
     gap: 7px;
   }
-  .sync,
+  .sync {
+    gap: 6px;
+    margin-left: 5px;
+    font-size: 11px;
+  }
   .crumb {
     display: none;
   }
   .global {
+    min-width: 0;
     flex: 1;
     width: auto;
   }

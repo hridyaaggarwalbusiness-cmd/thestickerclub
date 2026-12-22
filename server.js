@@ -46,6 +46,34 @@ app.use(
 );
 if (process.env.PROXY_HOPS)
   app.set("trust proxy", Number(process.env.PROXY_HOPS));
+// The local SQLite server sends only a change signal. Keep manager events
+// separate so visitors never receive order data or sales activity.
+const streams = { config: new Set(), manage: new Set() };
+const changes = (topic) => (req, res) => {
+  res.set({ "Content-Type": "text/event-stream", "X-Accel-Buffering": "no" });
+  const send = (data) => {
+    if (
+      topic === "manage" &&
+      !sql(
+        "SELECT 1 FROM sessions JOIN managers USING(uid) WHERE token=? AND expires>?",
+      ).get(req.sid, Date.now())
+    ) {
+      res.end();
+      return;
+    }
+    res.write(data);
+  };
+  streams[topic].add(send);
+  const heartbeat = setInterval(() => send(": keepalive\n\n"), 25000);
+  res.on("close", () => {
+    clearInterval(heartbeat);
+    streams[topic].delete(send);
+  });
+  send("data: ready\n\n");
+};
+function publish(topic) {
+  for (const send of streams[topic]) send("data: changed\n\n");
+}
 const getOrder = (id) => sql("SELECT * FROM orders WHERE id=?").get(id);
 function settle(session) {
   const row = sql("SELECT * FROM orders WHERE stripe=?").get(session.id);
@@ -56,9 +84,10 @@ function settle(session) {
     session.amount_total !== JSON.parse(row.bill).total * 100
   )
     failure("Payment is not confirmed. Please contact support.");
-  sql(
+  const result = sql(
     "UPDATE orders SET status='Confirmed' WHERE id=? AND status='Pending payment'",
   ).run(row.id);
+  if (result.changes) publish("manage");
   return receipt(getOrder(row.id));
 }
 app.post(
@@ -134,6 +163,7 @@ function config() {
   }
   return data;
 }
+app.get("/api/config/events", changes("config"));
 app.get("/api/config", (_, res) => res.json(config()));
 app.get("/api/art/:id", (req, res) =>
   res.json(
@@ -202,6 +232,7 @@ app.post("/api/contact", limit(15), (req, res) => {
     clean(b.message, 2500, 5),
     new Date().toISOString(),
   );
+  publish("manage");
   res.json({ saved: true });
 });
 app.post("/api/orders", limit(40), async (req, res) => {
@@ -243,7 +274,8 @@ app.post("/api/orders", limit(40), async (req, res) => {
     JSON.stringify([key, method, lines, bill, shipping, req.user?.id]),
   );
   let row = sql("SELECT * FROM orders WHERE ref=?").get(ref);
-  if (!row) {
+  const isNew = !row;
+  if (isNew) {
     const id = "ST-" + randomBytes(6).toString("hex").toUpperCase();
     sql(
       "INSERT INTO orders(id,ref,uid,email,shipping,items,bill,method,status,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
@@ -265,7 +297,10 @@ app.post("/api/orders", limit(40), async (req, res) => {
     row.id,
     JSON.stringify({ public: { code: code || "" } }),
   );
-  if (row.status !== "Pending payment") return res.json(receipt(row));
+  if (row.status !== "Pending payment") {
+    if (isNew) publish("manage");
+    return res.json(receipt(row));
+  }
   const session = await stripe.checkout.sessions.create(
     {
       mode: "payment",
@@ -319,6 +354,7 @@ app.post(["/api/track", "/api/cancel"], limit(60), (req, res) => {
     const r = sql(
       "UPDATE orders SET status='Cancelled' WHERE id=? AND method='cod' AND status='Confirmed'",
     ).run(row.id);
+    if (r.changes) publish("manage");
     if (!r.changes && row.status !== "Cancelled")
       failure(
         "This order can no longer be cancelled online. Please contact support.",
@@ -330,6 +366,7 @@ app.use("/api/manage", (req, res, next) => {
   if (!req.user?.manager) failure("Manager permission required.", 403);
   next();
 });
+app.get("/api/manage/events", changes("manage"));
 app.get("/api/manage", (req, res) => {
   const orders = sql(
     "SELECT * FROM orders WHERE status!='Pending payment' ORDER BY created DESC",
@@ -360,6 +397,7 @@ app.post("/api/manage/message", (req, res) => {
   if (closed)
     sql("INSERT OR REPLACE INTO ops VALUES(?,?)").run("msg" + id, "{}");
   else sql("DELETE FROM ops WHERE id=?").run("msg" + id);
+  publish("manage");
   res.json({ saved: true });
 });
 app.post("/api/manage/config", (req, res) => {
@@ -386,6 +424,7 @@ app.post("/api/manage/config", (req, res) => {
       path,
       JSON.stringify(value),
     );
+    publish("config");
     res.json(config());
   } catch (e) {
     failure(e.message);
@@ -414,6 +453,7 @@ app.post("/api/manage/status", (req, res) => {
       row.id,
       JSON.stringify(ops),
     );
+    publish("manage");
     res.json(patch);
   } catch (e) {
     failure(e.message);

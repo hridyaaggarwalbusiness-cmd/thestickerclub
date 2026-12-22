@@ -43,6 +43,7 @@ import {
   categories,
   collections,
   products,
+  originals,
   settings,
   available,
   originalItem,
@@ -54,7 +55,7 @@ import {
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
 const adminLink = hosted
-  ? "https://stickkerclub-admin.web.app/?live"
+  ? "https://stickkerclub-admin.web.app/"
   : "/admin.html";
 function useOffer() {
   const { savedCode: code, setCode } = useStore();
@@ -297,9 +298,11 @@ const displayOrder = [
   "gt",
   "tree",
 ];
+const builtins = new Set(originals.map((p) => p.id));
 const featured = () => [
+  ...products.filter((p) => !builtins.has(p.id)),
   ...displayOrder.map(find).filter(Boolean),
-  ...products.filter((p) => !displayOrder.includes(p.id)),
+  ...products.filter((p) => builtins.has(p.id) && !displayOrder.includes(p.id)),
 ];
 function Card({ p }) {
   const { inspect, add, cart, setCart, open } = useStore();
@@ -1638,7 +1641,7 @@ function App() {
     [savedCode, setCode] = useSaved("club-coupon", ""),
     [online, setOnline] = useState(false);
 
-  const revision = useConfig();
+  const { revision, configError } = useConfig();
   const cart = rawCart.filter((i) => find(i.id));
   const wish = rawWish.filter((id) => find(id));
   const discount = available(savedCode);
@@ -1739,7 +1742,7 @@ function App() {
         : slug ||
           page.charAt(0).toUpperCase() + page.slice(1) ||
           "Premium Vinyl Stickers") + " | The Sticker Club";
-  }, [hash]);
+  }, [hash, revision]);
   function add(id, size = 7, qty = 1, buy = false, quick = false) {
     if (
       cart.length >= 100 &&
@@ -1803,6 +1806,12 @@ function App() {
       }}
     >
       <Header />
+      {configError && (
+        <div className="wrap" role="alert">
+          Store updates are unavailable.{" "}
+          <button onClick={() => location.reload()}>Reconnect</button>
+        </div>
+      )}
       <main key={onHome ? "store" : hash}>
         {onHome ? (
           <Home />

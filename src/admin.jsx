@@ -53,6 +53,7 @@ import {
   api,
   useSubscription,
   useConfig,
+  watchLocal,
 } from "./bridge";
 import {
   catalog,
@@ -63,7 +64,6 @@ import {
   available,
   originalItem,
   sizes,
-  configure,
 } from "./catalog";
 import {
   dateKey,
@@ -303,6 +303,9 @@ function Gate({ user, setUser }) {
         <div className="gateBody">
           <img src="/stickers/cat.webp" alt="" />
           <h1>Store admin</h1>
+          {user === null && !create && (
+            <p>Sign in to manage live orders and stickers.</p>
+          )}
           {user === undefined ? (
             <p>Checking your access…</p>
           ) : user ? (
@@ -389,9 +392,10 @@ function Gate({ user, setUser }) {
 // the live Firebase listeners, after checking a manager's authenticated session.
 const previewUntil = Date.parse("2026-12-22T22:00:00Z");
 const params = new URLSearchParams(location.search);
-const preview = hosted
-  ? !params.has("live") && Date.now() < previewUntil
-  : params.has("preview");
+const preview =
+  params.has("preview") &&
+  !params.has("live") &&
+  (!hosted || Date.now() < previewUntil);
 const liveLink = location.pathname + "?live";
 function Artwork({ src, ...props }) {
   const { sandbox } = useAdmin();
@@ -439,7 +443,7 @@ function App() {
   );
 }
 function Admin({ user, logout }) {
-  const revision = useConfig(),
+  const { revision, configError } = useConfig(),
     [data, set] = useState(null),
     [error, fail] = useState("");
   const [connected, online] = useState(!hosted);
@@ -448,39 +452,21 @@ function Admin({ user, logout }) {
     set(d);
     fail("");
   }
-  useSubscription(
-    (s) =>
-      s.subscribe("manage", {}, accept, (e) => {
-        fail(e);
-        set(null);
-      }),
-    [],
-  );
-  const reload = () =>
-    api("manage")
-      .then(accept)
-      .catch((e) => {
-        fail(e.message);
-        set(null);
-      });
+  function reject(message) {
+    fail(message);
+    set(null);
+  }
+  useSubscription((s) => s.subscribe("manage", {}, accept, reject), [], reject);
   useEffect(() => {
-    if (!hosted) {
-      reload();
-      const timer = setInterval(reload, 12000);
-      return () => clearInterval(timer);
-    }
+    if (!hosted) return watchLocal("manage", accept, reject, online);
   }, []);
-  async function commit(path, body) {
-    const out = await api("manage/" + path, body);
-    if (path === "config") {
-      configure(out);
-      window.dispatchEvent(new Event("config-saved"));
-    }
-    if (!hosted) await reload();
+  function commit(path, body) {
+    return api("manage/" + path, body);
   }
   return (
     <Workspace
-      {...{ user, logout, revision, data, error, connected, commit }}
+      {...{ user, logout, revision, data, connected, commit }}
+      error={error || configError}
     />
   );
 }
@@ -504,10 +490,13 @@ function Workspace({
     previous = useRef(null);
   useEffect(() => {
     if (!data) return;
-    const latest = data.orders[0];
-    if (previous.current && latest && previous.current !== keyOf(latest))
-      say("New order from " + latest.shipping.name);
-    previous.current = latest ? keyOf(latest) : "empty";
+    const known = previous.current;
+    if (known) {
+      const added = data.orders.filter((o) => !known.has(keyOf(o)));
+      if (added.length === 1) say("New order from " + added[0].shipping.name);
+      else if (added.length) say(added.length + " new orders");
+    }
+    previous.current = new Set(data.orders.map(keyOf));
   }, [data]);
   useEffect(() => {
     const update = () => {
@@ -526,13 +515,16 @@ function Workspace({
       return () => clearTimeout(t);
     }
   }, [notice]);
-  useEffect(() => {
-    document.title = page + " · The Sticker Club Admin";
-  }, [page]);
   const orders = data?.orders || [],
     messages = data?.messages || [],
     pending = orders.filter((o) => o.status === "Confirmed").length,
     unread = messages.filter((m) => !m.closed).length;
+  useEffect(() => {
+    document.title =
+      (pending ? "(" + pending + ") " : "") +
+      page +
+      " · The Sticker Club Admin";
+  }, [page, pending]);
   const close = () => open(null);
   async function save(path, body, message = "Saved", dismiss = true) {
     if (busy) return;
@@ -627,7 +619,7 @@ function Workspace({
           {sandbox && (
             <div className="demoNotice">
               <span>
-                <b>Admin preview</b> · Sample data only. Refresh to reset.
+                <b>Admin preview</b> · Sample edits stay here. Refresh to reset.
               </span>
               <a href={liveLink}>
                 Sign in <ArrowRight />
@@ -687,13 +679,14 @@ function Workspace({
             </div>
             {!sandbox && (
               <span
+                aria-live="polite"
                 className={"sync" + (error || !connected ? " offline" : "")}
               >
                 <i />
                 {error || (data && !connected)
                   ? "Offline"
-                  : data
-                    ? "Connected"
+                  : data && revision
+                    ? "Live"
                     : "Connecting"}
               </span>
             )}
