@@ -141,6 +141,12 @@ app.use(
       .get("cookie")
       ?.match(/(?:^|;\s*)stick_session=([0-9a-f]{64})/)?.[1];
     req.sid = digest(cookie || "");
+    req.guest =
+      !!cookie &&
+      !!sql("SELECT 1 FROM guest_orders WHERE token=? AND expires>?").get(
+        req.sid,
+        Date.now(),
+      );
     req.user =
       sql(
         "SELECT users.id,name,email FROM users JOIN sessions ON uid=users.id WHERE token=? AND expires>?",
@@ -174,7 +180,7 @@ app.get("/api/art/:id", (req, res) =>
   ),
 );
 app.get("/api/me", (req, res) =>
-  res.json({ user: req.user, online: Boolean(stripe) }),
+  res.json({ user: req.user, guest: req.guest, online: Boolean(stripe) }),
 );
 const hash = (pass, salt) =>
   promisify(scrypt)(pass, salt, 64, { N: 32768, maxmem: 64 * 1024 ** 2 });
@@ -197,6 +203,7 @@ app.post(["/api/login", "/api/register"], limit(25), async (req, res) => {
     failure("Email or password is incorrect.", 401);
   const user = sql("SELECT id,name,email FROM users WHERE email=?").get(addr);
   user.manager = !!sql("SELECT uid FROM managers WHERE uid=?").get(user.id);
+  if (req.guest) sql("DELETE FROM guest_orders WHERE token=?").run(req.sid);
   const session = token(),
     maxAge = 30 * 86400000;
   sql("DELETE FROM sessions WHERE expires<? OR token=?").run(
@@ -219,6 +226,11 @@ app.post(["/api/login", "/api/register"], limit(25), async (req, res) => {
       maxAge,
     })
     .json({ user });
+});
+app.post("/api/forget", (req, res) => {
+  if (req.user) failure("Sign out of your account first.", 403);
+  sql("DELETE FROM guest_orders WHERE token=?").run(req.sid);
+  res.clearCookie("stick_session").json({ saved: true });
 });
 app.post("/api/logout", (req, res) => {
   sql("DELETE FROM sessions WHERE token=?").run(req.sid);
@@ -291,6 +303,26 @@ app.post("/api/orders", limit(40), async (req, res) => {
       method === "cod" ? "Confirmed" : "Pending payment",
       new Date().toISOString(),
     );
+    if (!req.user) {
+      const maxAge = 365 * 86400000;
+      const session = req.guest ? null : token();
+      if (session)
+        res.cookie("stick_session", session, {
+          httpOnly: true,
+          sameSite: "lax",
+          secure:
+            req.secure ||
+            req.get("x-forwarded-proto") === "https" ||
+            STORE_URL?.startsWith("https://"),
+          maxAge,
+        });
+      sql("DELETE FROM guest_orders WHERE expires<=?").run(Date.now());
+      sql("INSERT INTO guest_orders VALUES(?,?,?)").run(
+        session ? digest(session) : req.sid,
+        id,
+        Date.now() + maxAge,
+      );
+    }
     row = getOrder(id);
   }
   sql("INSERT OR IGNORE INTO ops VALUES(?,?)").run(
@@ -333,6 +365,14 @@ app.post("/api/payment", limit(40), async (req, res) => {
   );
 });
 app.get("/api/orders", (req, res) => {
+  if (!req.user && req.guest)
+    return res.json(
+      sql(
+        "SELECT orders.* FROM orders JOIN guest_orders ON order_id=orders.id WHERE token=? AND expires>? AND uid IS NULL AND status!='Pending payment' ORDER BY created DESC",
+      )
+        .all(req.sid, Date.now())
+        .map(receipt),
+    );
   if (!req.user) failure("Sign in to see orders.", 401);
   res.json(
     sql(

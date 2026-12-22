@@ -9,6 +9,7 @@ import {
   sendEmailVerification,
   sendPasswordResetEmail,
   onIdTokenChanged,
+  onAuthStateChanged,
 } from "firebase/auth";
 import {
   getDatabase,
@@ -205,12 +206,30 @@ export async function subscribe(type, params, callback, onError) {
     }
     return stop;
   }
-  if (type === "orders")
-    return onValue(
-      owned(db, auth.currentUser.uid),
-      (s) => callback(ordersFrom(s)),
-      fail,
-    );
+  if (type === "orders") {
+    // Firebase restores both guest and registered identities across visits.
+    // Never create a session just for browsing or query by checkout email.
+    let stop;
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      stop?.();
+      if (!user) return callback([]);
+      callback(null);
+      stop = onValue(
+        owned(db, user.uid),
+        (s) => {
+          if (auth.currentUser?.uid !== user.uid) return;
+          callback(ordersFrom(s).map(({ shipping, ...order }) => order));
+        },
+        (e) => {
+          if (auth.currentUser?.uid === user.uid) fail(e);
+        },
+      );
+    });
+    return () => {
+      unsubscribe();
+      stop?.();
+    };
+  }
   const key = await trackingKey(params.id, params.email);
   return onValue(
     ref(db, "orders/" + key + "/receipt"),
@@ -238,7 +257,9 @@ async function execute(endpoint, b) {
     } else await signInWithEmailAndPassword(auth, email, b.password);
     return { user: await profile(auth, db) };
   }
-  if (endpoint === "logout") {
+  if (endpoint === "forget" && !auth.currentUser?.isAnonymous)
+    throw Error("This guest session has already ended.");
+  if (endpoint === "logout" || endpoint === "forget") {
     await signOut(auth);
     return { user: null };
   }

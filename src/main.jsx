@@ -102,9 +102,11 @@ function Icon({ icon: Icon, label, children, ...props }) {
   );
 }
 function Announcement() {
+  const { page, orders } = useStore();
+  const recent = !page && orders?.length > 0;
   const { c, code, apply, amount } = useOffer();
   return (
-    <div className="announcement">
+    <div className={recent ? "announcement hasRecent" : "announcement"}>
       <div className="wrap">
         <span>
           <Truck size={16} />
@@ -112,7 +114,13 @@ function Announcement() {
             ? "Free shipping across India"
             : "Free shipping on orders " + money(settings.threshold) + "+"}
         </span>
-        <a href="#/track">Track Order</a>
+        {recent ? (
+          <a href="#/track">Track order</a>
+        ) : (
+          <a href="#/orders">
+            <Package size={16} /> Your orders
+          </a>
+        )}
         {c && (
           <button
             onClick={apply}
@@ -1123,28 +1131,24 @@ function Checkout() {
     </div>
   );
 }
-function Order({ order, success = false }) {
-  const [item, update] = useState(order),
+function Order({ order, success = false, tracked = false }) {
+  const [snapshot, update] = useState(order),
     [error, set] = useState(""),
     [confirm, ask] = useState(false);
-  const { save } = useStore();
+  const { refreshOrders } = useStore();
+  const item = tracked ? snapshot : order;
   useSubscription(
-    order.key
+    tracked && order.key
       ? (service) => service.subscribe("receipt", order, update, set)
       : null,
-    [order.id, order.email],
+    [tracked, order.id, order.email],
+    set,
   );
-  useEffect(() => {
-    if (success && !hosted)
-      api("track", { id: order.id, email: order.email })
-        .then(update)
-        .catch(() => {});
-  }, []);
   async function cancel() {
     try {
       const out = await api("cancel", { id: item.id, email: item.email });
       update(out);
-      if (success) save(out);
+      refreshOrders();
       ask(false);
     } catch (ex) {
       set(ex.message);
@@ -1160,7 +1164,7 @@ function Order({ order, success = false }) {
               ? "Order cancelled"
               : "Order confirmed"}
           </h2>
-          <p>Save your order number and email to track your delivery.</p>
+          <p>Keep your order number for tracking on another device.</p>
         </div>
       )}
       <div className="row">
@@ -1214,7 +1218,7 @@ function Account() {
       set(e.message);
     }
   }
-  const { user, setUser } = useStore(),
+  const { user, setUser, orders } = useStore(),
     [reg, setReg] = useState(false),
     [error, set] = useState(""),
     [busy, wait] = useState(false);
@@ -1249,9 +1253,7 @@ function Account() {
               Verify email address
             </button>
           )}
-          <a className="btn dark full" href="#/orders">
-            My orders <Package />
-          </a>
+
           {user.manager && (
             <a className="btn gold full" href={adminLink}>
               Store management
@@ -1262,7 +1264,11 @@ function Account() {
       ) : (
         <>
           <h2>{reg ? "Create account" : "Welcome back"}</h2>
-          <p>Sign in to see your order history.</p>
+          <p>
+            {orders?.length
+              ? "Signing in switches to your account orders. Save any guest order numbers first."
+              : "Sign in for purchases made with your account."}
+          </p>
           {reg && <Field field={shippingFields[0]} />}
           <Field field={shippingFields[1]} />
           <Field
@@ -1299,42 +1305,76 @@ function Account() {
       )}
       {error && <p className="error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
+      <a href="#/orders" className="btn outline full">
+        Your orders <Package />
+      </a>
       <a href="#/track" className="btn outline full">
         Track an order <Truck />
       </a>
     </form>
   );
 }
-function Orders({ track }) {
-  const { user, open } = useStore(),
-    [items, set] = useState(null),
-    [error, err] = useState("");
-  useSubscription(
-    !track && user
-      ? (service) => service.subscribe("orders", {}, set, err)
-      : null,
-    [user, track],
+function LatestOrder() {
+  const { orders } = useStore();
+  const latest = orders?.[0];
+  if (!latest) return null;
+  return (
+    <a className="recentOrder" href="#/orders">
+      <div className="wrap">
+        <Artwork src={originalItem(latest.items[0]).img} alt="" />
+        <div>
+          <b>Your orders ({orders.length})</b>
+          <small>
+            Latest ·{" "}
+            {new Date(latest.created).toLocaleDateString("en-IN", {
+              day: "numeric",
+              month: "short",
+              year: "numeric",
+            })}
+          </small>
+        </div>
+        <span className="badge">{latest.status}</span>
+        <ChevronRight size={18} />
+      </div>
+    </a>
   );
-  useEffect(() => {
-    if (!hosted && !track && user)
-      api("orders")
-        .then(set)
-        .catch((e) => err(e.message));
-  }, [user, track]);
+}
+
+function Orders({ track }) {
+  const { user, open, orders, orderError, refreshOrders } = useStore(),
+    [result, set] = useState(null),
+    [error, err] = useState("");
   async function submit(e) {
     e.preventDefault();
     err("");
     set(null);
     try {
-      set([await api("track", dataOf(e))]);
+      set(await api("track", dataOf(e)));
     } catch (ex) {
       err(ex.message);
     }
   }
-  return (
-    <div className="wrap page narrow">
-      <h1>{track ? "Track order" : "My orders"}</h1>
-      {track ? (
+  async function forget() {
+    if (
+      !window.confirm(
+        "Forget guest orders in this browser? Your orders will still be active. Keep your order numbers and checkout emails to track them later.",
+      )
+    )
+      return;
+    try {
+      await api("forget", {});
+      refreshOrders();
+    } catch (e) {
+      err(e.message);
+    }
+  }
+  if (track)
+    return (
+      <div className="wrap page narrow">
+        <h1>Track order</h1>
+        <a className="historyLink" href="#/orders">
+          <Package size={18} /> Your orders
+        </a>
         <form onSubmit={submit}>
           <Field field={["id", "Order number", "text", "off"]} />
           <Field field={shippingFields[1]} value={user?.email} />
@@ -1342,16 +1382,56 @@ function Orders({ track }) {
             Track order <ArrowRight />
           </button>
         </form>
-      ) : !user ? (
-        <button className="btn dark full" onClick={() => open("Account")}>
-          Sign in to view your orders
-        </button>
-      ) : null}
-      {error && <p className="error">{error}</p>}
-      {(user || track) &&
-        items?.map((o) => <Order key={o.key || o.id} order={o} />)}
-      {items && !items.length && (
-        <Empty title="No orders yet" text="Your orders will appear here." />
+        {error && <p className="error">{error}</p>}
+        {result && <Order key={result.id} order={result} tracked />}
+      </div>
+    );
+  return (
+    <div className="wrap page narrow">
+      <h1>Your orders</h1>
+      <p>
+        {user
+          ? "Orders placed with your account."
+          : "Guest orders appear here while you use the same browser profile."}
+      </p>
+      <a className="historyLink" href="#/track">
+        <Truck size={18} /> Track another order <ArrowRight size={16} />
+      </a>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+      {orderError ? (
+        <p role="alert" className="error">
+          We couldn't load your orders.{" "}
+          <button onClick={() => location.reload()}>Try again</button>
+        </p>
+      ) : orders === null ? (
+        <p role="status">Loading orders…</p>
+      ) : orders.length ? (
+        <>
+          {orders.map((o) => (
+            <Order key={o.id} order={o} />
+          ))}
+          {!user && (
+            <button className="textlink" onClick={forget}>
+              Forget guest orders on this device
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          {!user && (
+            <button className="textlink" onClick={() => open("Account")}>
+              Sign in for account orders
+            </button>
+          )}
+          <Empty
+            title="No orders yet"
+            text="Your purchases will appear here after checkout."
+          />
+        </>
       )}
     </div>
   );
@@ -1451,8 +1531,10 @@ function Information({ page }) {
       <p>
         We store checkout and account information to fulfill and track orders,
         and messages to handle support requests. This browser stores your cart,
-        wishlist and latest order receipt. Contact us for data access or
-        deletion requests.
+        wishlist and a session that lets you see past orders. Anyone using the
+        same browser profile may see those orders. On a shared device, sign out
+        or forget guest orders from <a href="#/orders">Your orders</a>. Contact
+        us for data access or deletion requests.
       </p>
     </div>
   );
@@ -1514,6 +1596,7 @@ function Drawer() {
             <button onClick={() => open("Wishlist")}>
               Wishlist ({wish.length})
             </button>
+            <a href="#/orders">Your orders</a>
             <a href="#/track">Track order</a>
           </div>
         ) : panel === "Your Cart" ? (
@@ -1593,6 +1676,7 @@ function Footer() {
           </div>
           <div>
             <b>Account</b>
+            <a href="#/orders">Your orders</a>
             <button onClick={() => open("Account")}>My Account</button>
             <button onClick={() => open("Wishlist")}>Wishlist</button>
             <a href="#/help">Privacy</a>
@@ -1636,7 +1720,13 @@ function App() {
     [panel, open] = useState(""),
     [rawCart, setCart] = useSaved("stick-bag", []),
     [rawWish, setWish] = useSaved("stick-wish", []),
-    [receipt, save] = useSaved("stick-receipt", null),
+    [lastId, saveId] = useSaved(
+      "stick-last-order",
+      read("stick-receipt", null)?.id || "",
+    ),
+    [orders, setOrders] = useState(null),
+    [orderError, failOrders] = useState(""),
+    [refresh, reload] = useState(0),
     [user, setUser] = useState(null),
     [savedCode, setCode] = useSaved("club-coupon", ""),
     [online, setOnline] = useState(false);
@@ -1693,15 +1783,52 @@ function App() {
   function searchCatalog(value) {
     browse(tag, value);
   }
+  const receipt = orders?.find((order) => order.id === lastId);
+  const refreshOrders = () => {
+    if (!hosted) reload((v) => v + 1);
+  };
+  function receiveOrders(items) {
+    if (items?.length === 0) saveId("");
+    failOrders("");
+    setOrders(items);
+  }
+  function historyError(message) {
+    setOrders(null);
+    failOrders(message);
+  }
   useSubscription((service) => service.watchSession(setUser), []);
+  useSubscription(
+    (service) => service.subscribe("orders", {}, receiveOrders, historyError),
+    [],
+    historyError,
+  );
   useEffect(() => {
-    if (!hosted)
-      api("me")
-        .then((r) => {
-          setUser(r.user);
-          setOnline(r.online);
-        })
-        .catch(() => {});
+    // Older builds saved a complete receipt including the checkout email.
+    localStorage.removeItem("stick-receipt");
+  }, []);
+  useEffect(() => {
+    if (hosted) return;
+    let active = true;
+    async function restore() {
+      try {
+        const r = await api("me");
+        if (!active) return;
+        setUser(r.user);
+        setOnline(r.online);
+        const results = r.user || r.guest ? await api("orders") : [];
+        if (active) receiveOrders(results);
+      } catch (e) {
+        if (active) historyError(e.message);
+      }
+    }
+    restore();
+    window.addEventListener("focus", refreshOrders);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refreshOrders);
+    };
+  }, [refresh, page]);
+  useEffect(() => {
     function change() {
       const next = location.hash;
       const [path, search] = next.split("?");
@@ -1769,7 +1896,8 @@ function App() {
     else open("Your Cart");
   }
   function complete(out) {
-    save(out);
+    saveId(out.id);
+    refreshOrders();
     setCart([]);
     setCode("");
     location.hash = "#/confirmation";
@@ -1795,17 +1923,24 @@ function App() {
         wish,
         setWish,
         user,
-        setUser,
+        setUser: (next) => {
+          setUser(next);
+          if (!hosted) setOrders(null);
+          refreshOrders();
+        },
+        orders,
+        orderError,
+        refreshOrders,
         add,
         complete,
         code,
         savedCode,
         setCode,
         online,
-        save,
       }}
     >
       <Header />
+      {!page && <LatestOrder />}
       {configError && (
         <div className="wrap" role="alert">
           Store updates are unavailable.{" "}
@@ -1827,11 +1962,14 @@ function App() {
         ) : page === "confirmation" && receipt ? (
           <div className="wrap page narrow">
             <Order order={receipt} success />
+            <a href="#/orders" className="btn outline full">
+              Your orders <Package />
+            </a>
             <a href={shop()} className="btn dark full">
               Continue shopping <ArrowRight />
             </a>
           </div>
-        ) : page === "orders" || page === "track" ? (
+        ) : page === "orders" || page === "track" || page === "confirmation" ? (
           <Orders track={page === "track"} />
         ) : page === "manage" ? (
           <Management />

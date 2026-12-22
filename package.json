@@ -12,7 +12,8 @@
     "build:firebase": "vite build --mode firebase && node scripts/hosting.mjs",
     "test:storefront": "node tests/storefront.mjs",
     "test:admin": "node tests/admin.mjs",
-    "test:rules": "node tests/rules.mjs"
+    "test:rules": "node tests/rules.mjs",
+    "test:history": "node tests/history.mjs"
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^5.3.1",

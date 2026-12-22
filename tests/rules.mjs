@@ -2,6 +2,9 @@
 import { initializeApp, deleteApp } from "firebase/app";
 import {
   getDatabase,
+  query,
+  orderByChild,
+  equalTo,
   ref,
   get,
   set,
@@ -100,6 +103,11 @@ try {
   for (const account of [session("invited"), session("owner")])
     assert.equal((await get(ref(account, "orders"))).size, 1);
   await deny(get(ref(session("owner", false), "orders")));
+  const ownedOrders = (db, uid) =>
+    query(ref(db, "orders"), orderByChild("uid"), equalTo(uid));
+  assert.equal((await get(ownedOrders(user, "shopper"))).size, 1);
+  assert.equal((await get(ownedOrders(other, "another"))).size, 0);
+  await deny(get(ownedOrders(other, "shopper")));
   await deny(get(ref(user, "orders")));
   await deny(get(ref(user, "ops")));
   await deny(set(ref(user, "shop/delivery"), { revision: 1 }));
