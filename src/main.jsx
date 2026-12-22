@@ -1273,6 +1273,38 @@ function Order({ order, success = false, tracked = false }) {
     </div>
   );
 }
+function SignInPrompt({ page }) {
+  const { loginButton } = useStore();
+  const checkout = page === "checkout",
+    support = page === "contact";
+  return (
+    <section className="loginPrompt box">
+      <img src="/mark.svg" alt="The Sticker Club" width="74" />
+      <h2>
+        {checkout
+          ? "Sign in to check out"
+          : support
+            ? "Sign in to contact us"
+            : page
+              ? "Sign in to view orders"
+              : "Sign in with Google"}
+      </h2>
+      <p>
+        {checkout
+          ? "Your cart is saved. Continue with Google to enter your delivery details and place your order."
+          : support
+            ? "Sign in to send a message to our support team."
+            : "Use the same Google account on any device to see your orders and track deliveries."}
+      </p>
+      {loginButton}
+      {page && (
+        <a className="textlink" href={checkout ? "#/cart" : "#/"}>
+          {checkout ? "Back to cart" : "Continue shopping"}
+        </a>
+      )}
+    </section>
+  );
+}
 function Account() {
   const [notice, notify] = useState("");
   async function emailAction(action, form) {
@@ -1619,7 +1651,7 @@ function Information({ page }) {
   );
 }
 function Drawer() {
-  const { panel, open, wish, cart, selection } = useStore(),
+  const { panel, open, wish, cart, selection, loginButton } = useStore(),
     ref = useRef(null);
   useEffect(() => {
     let el = ref.current;
@@ -1672,7 +1704,9 @@ function Drawer() {
             <a href="#/about">Our Story</a>
             <a href="#/contact">Contact</a>
             <a href="#/orders">Your orders</a>
-            <button onClick={() => open("Account")}>My account</button>
+            <button onClick={() => open("Account")}>
+              {loginButton ? "Sign in" : "My account"}
+            </button>
             <button onClick={() => open("Wishlist")}>
               Wishlist ({wish.length})
             </button>
@@ -1693,6 +1727,8 @@ function Drawer() {
           find(selection.id) && (
             <Details p={find(selection.id)} startSize={selection.size} popup />
           )
+        ) : loginButton ? (
+          <SignInPrompt />
         ) : (
           <Account />
         )}
@@ -1794,7 +1830,7 @@ function Paid() {
     </div>
   );
 }
-function App({ customer }) {
+function App({ customer, loginButton }) {
   const [hash, setHash] = useState(location.hash),
     [panel, open] = useState(""),
     [rawCart, setCart] = useSaved("stick-bag", []),
@@ -1877,13 +1913,14 @@ function App({ customer }) {
   }
 
   useSubscription(
-    (service) =>
-      service.subscribe(
-        "orders",
-        { uid: customer?.id },
-        receiveOrders,
-        historyError,
-      ),
+    customer &&
+      ((service) =>
+        service.subscribe(
+          "orders",
+          { uid: customer?.id },
+          receiveOrders,
+          historyError,
+        )),
     [],
     historyError,
   );
@@ -1996,6 +2033,7 @@ function App({ customer }) {
   return (
     <ctx.Provider
       value={{
+        loginButton,
         page,
         slug,
         inspect,
@@ -2039,7 +2077,19 @@ function App({ customer }) {
         </div>
       )}
       <main key={onHome ? "store" : hash}>
-        {onHome ? (
+        {loginButton &&
+        [
+          "checkout",
+          "orders",
+          "track",
+          "confirmation",
+          "paid",
+          "contact",
+        ].includes(page) ? (
+          <div className="wrap narrow page">
+            <SignInPrompt page={page} />
+          </div>
+        ) : onHome ? (
           <Home />
         ) : page === "product" && find(slug) ? (
           <Details p={find(slug)} />
@@ -2097,7 +2147,13 @@ function App({ customer }) {
 createRoot(document.getElementById("root")).render(
   hosted ? (
     <CustomerGate>
-      {(customer) => <App key={customer.id} customer={customer} />}
+      {(customer, loginButton) => (
+        <App
+          key={customer?.id || "guest"}
+          customer={customer}
+          loginButton={loginButton}
+        />
+      )}
     </CustomerGate>
   ) : (
     <App />

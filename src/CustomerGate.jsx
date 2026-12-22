@@ -34,11 +34,18 @@ export default function CustomerGate({ children }) {
   const [session, set] = useState(),
     [error, fail] = useState(""),
     [busy, wait] = useState(false);
+  const [skipped, skip] = useState(
+    () => sessionStorage.getItem("club-browse") === "1",
+  );
   const signing = useRef(false);
   useSubscription(
     (s) =>
       s.watchCustomer((user, guest) => {
         fail("");
+        if (user) {
+          sessionStorage.removeItem("club-browse");
+          skip(false);
+        }
         set({ user, guest });
       }, fail),
     [],
@@ -61,6 +68,7 @@ export default function CustomerGate({ children }) {
   }
   useEffect(() => {
     if (
+      skipped ||
       !session ||
       session.user ||
       session.guest ||
@@ -92,8 +100,18 @@ export default function CustomerGate({ children }) {
       script.remove();
       window.google?.accounts?.id?.cancel();
     };
-  }, [session]);
+  }, [session, skipped]);
   if (session?.user) return children(session.user);
+  const loginButton = (
+    <>
+      <button disabled={busy} onClick={() => login()}>
+        <GoogleLogo />
+        {busy ? "Signing in…" : "Continue with Google"}
+      </button>
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+  if (session && skipped) return children(null, loginButton);
   return (
     <main className="clubEntry">
       <div className="entryArt" aria-hidden="true">
@@ -121,8 +139,8 @@ export default function CustomerGate({ children }) {
         ) : (
           <>
             <p>
-              Sign in to shop premium stickers and see your orders on any
-              device.
+              Browse as a guest or sign in now. You’ll need Google to place an
+              order.
             </p>
             {session.guest && (
               <small>
@@ -130,16 +148,24 @@ export default function CustomerGate({ children }) {
                 and checkout emails for tracking.
               </small>
             )}
-            <button disabled={busy} onClick={() => login()}>
-              <GoogleLogo />
-              {busy ? "Signing in…" : "Continue with Google"}
+            {loginButton}
+            <button
+              className="skipEntry"
+              disabled={busy}
+              onClick={() => {
+                sessionStorage.setItem("club-browse", "1");
+                fail("");
+                skip(true);
+              }}
+            >
+              Skip for now
             </button>
             <small>
-              <ShieldCheck size={17} /> You’ll stay signed in on this browser.
+              <ShieldCheck size={17} /> Google sign-in is saved on this browser.
             </small>
           </>
         )}
-        {error && <p role="alert">{error}</p>}
+        {!session && error && <p role="alert">{error}</p>}
       </section>
     </main>
   );

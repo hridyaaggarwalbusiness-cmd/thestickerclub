@@ -40,7 +40,7 @@ The workflow runs the store tests, builds both sites with `npm run build:firebas
 
 ### Order history
 
-The hosted storefront requires Firebase Google sign-in before it opens. Keep the Google provider enabled and the shop domain authorized. The public web OAuth client ID in `src/CustomerGate.jsx` is used for One Tap. Firebase popup sign-in works independently of One Tap. Browser persistence restores the session until sign-out, revocation or loss of site data. A new browser may require consent or account selection.
+The hosted storefront offers Google sign-in or guest browsing. Skip for now lasts for the current tab. Checkout, order history, tracking and support messages require sign-in. Keep the Google provider enabled and the shop domain authorized. The public web OAuth client ID in `src/CustomerGate.jsx` is used for One Tap. Firebase popup sign-in works independently of One Tap. Browser persistence restores the session until sign-out, revocation or loss of site data. A new browser may require consent or account selection.
 
 **Your orders** at `#/orders` follows the Firebase UID. Upgrading a guest to a new Google account keeps its UID. Signing into an existing account uses its own history. Never merge orders by checkout email. Use the original order number and checkout email for manual tracking of separate purchases.
 
