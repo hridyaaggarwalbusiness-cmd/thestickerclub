@@ -5,7 +5,19 @@ export const nextStage = {
   Shipped: "Delivered",
   Delivered: "Returned",
 };
+export const awaitingUPI = (o) =>
+  ["Payment review", "Payment issue"].includes(o.status);
+export const booked = (o) =>
+  !awaitingUPI(o) && !["Cancelled", "Returned"].includes(o.status);
+export const validImage = (image) =>
+  typeof image === "string" &&
+  image.length <= 256000 &&
+  /^data:image\/(?:webp;base64,UklGR|jpeg;base64,\/9j\/)[a-zA-Z0-9+/]+=*$/.test(
+    image,
+  );
 export const stages = [
+  "Payment review",
+  "Payment issue",
   "Confirmed",
   "Packing",
   "Shipped",
@@ -36,6 +48,16 @@ export function changeConfig(b) {
   const { type, value: v, revision = 0 } = b;
   requireValue(v && integer(revision), "Check the item version.");
   const rev = revision + 1;
+  if (type === "upi") {
+    requireValue(
+      validImage(v.qr) && text(v.payee, 80) && typeof v.enabled === "boolean",
+      "Upload a QR image and enter the recipient name.",
+    );
+    return [
+      "upi",
+      { qr: v.qr, payee: v.payee.trim(), enabled: v.enabled, revision: rev },
+    ];
+  }
   if (type === "delivery") {
     const { fee, threshold, days, promo } = v;
     requireValue(
@@ -156,11 +178,35 @@ export function changeConfig(b) {
 export const reviewPending = (o) =>
   !!o.cancelRequested && !o.cancelApproved && !o.cancelDeclined;
 export const canRequest = (o) =>
-  o.method === "cod" &&
+  ["cod", "upi"].includes(o.method) &&
   ["Confirmed", "Packing"].includes(o.status) &&
   !o.cancelRequested;
 export function orderChange(o, b, now) {
   const { action, status, tracking = "", carrier = "", note = "", amount } = b;
+  if (action === "verifyUPI" || action === "flagUPI") {
+    requireValue(
+      o.method === "upi" && awaitingUPI(o) && !paid(o),
+      "Payment has already been reviewed.",
+    );
+    const verify = action === "verifyUPI";
+    if (verify)
+      requireValue(
+        typeof b.utr === "string" &&
+          /^\d{12}$/.test(b.utr) &&
+          b.amount === o.bill.total &&
+          b.amount > 0,
+        "Enter the exact credited amount and 12-digit UPI reference from your bank.",
+      );
+    else
+      requireValue(
+        o.status === "Payment review",
+        "Payment is already flagged.",
+      );
+    const next = verify ? "Confirmed" : "Payment issue";
+    return { status: next, history: { ...o.history, [next]: now } };
+  }
+  if (awaitingUPI(o) && action !== "note")
+    throw Error("Verify the bank payment before fulfillment.");
   if (action === "approve" || action === "decline") {
     requireValue(
       reviewPending(o) && ["Confirmed", "Packing"].includes(o.status),
@@ -219,9 +265,7 @@ export function orderChange(o, b, now) {
   throw Error("Unknown order action.");
 }
 export function summary(orders) {
-  const active = orders.filter(
-    (o) => !["Cancelled", "Returned"].includes(o.status),
-  );
+  const active = orders.filter(booked);
   const sum = (rows, fn) => rows.reduce((s, o) => s + fn(o), 0);
   return {
     count: orders.length,

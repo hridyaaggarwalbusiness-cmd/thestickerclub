@@ -30,6 +30,7 @@ import {
   update,
 } from "firebase/database";
 import {
+  upi,
   variantKey,
   orderLine,
   totals,
@@ -37,7 +38,12 @@ import {
   terms,
   defaults,
 } from "./catalog";
-import { changeConfig, orderChange, canRequest } from "./operations";
+import {
+  validImage,
+  changeConfig,
+  orderChange,
+  canRequest,
+} from "./operations";
 
 let services;
 async function start() {
@@ -211,7 +217,9 @@ function receipt(record, email, key) {
     cancelRequested: record.cancelRequested,
     cancelApproved: record.cancelApproved,
     cancelDeclined: record.cancelDeclined,
-    method: "cod",
+    method: record.upiRevision ? "upi" : "cod",
+    payee: record.payee,
+    upiRevision: record.upiRevision,
     status: record.status,
     created: record.created,
     key,
@@ -346,7 +354,18 @@ async function execute(endpoint, b) {
   const uid = auth.currentUser.uid;
   if (endpoint === "orders" && b) {
     const { items, code, address, method, key } = b;
-    if (method !== "cod") throw Error("Choose cash on delivery.");
+    if (!["cod", "upi"].includes(method))
+      throw Error("Choose a payment method.");
+    if (
+      method === "upi" &&
+      (!validImage(b.proof) ||
+        !upi.enabled ||
+        upi.revision !== b.upiRevision ||
+        !(b.expected > 0))
+    )
+      throw Error(
+        "Check the payment screenshot and QR settings. If you already paid, contact support before retrying.",
+      );
     if (totals(items, code).total !== b.expected)
       throw Error("Prices changed. Review your order.");
     const shipping = Object.fromEntries(
@@ -360,7 +379,13 @@ async function execute(endpoint, b) {
       created: serverTimestamp(),
       code,
       terms: terms(code),
-      status: "Confirmed",
+      ...(method === "upi"
+        ? {
+            status: "Payment review",
+            upiRevision: b.upiRevision,
+            payee: upi.payee,
+          }
+        : { status: "Confirmed" }),
       items: Object.fromEntries(
         items.map(({ id, size, qty }) => [
           variantKey(id, size),
@@ -370,10 +395,18 @@ async function execute(endpoint, b) {
     };
     const path = "orders/" + hash;
     try {
-      await set(ref(db, path), { uid, shipping, receipt: details });
+      const row = { uid, shipping, receipt: details };
+      if (method === "upi")
+        await update(ref(db), { [path]: row, ["proofs/" + hash]: b.proof });
+      else await set(ref(db, path), row);
     } catch (error) {
       const previous = (await get(ref(db, path + "/receipt"))).val();
-      if (previous?.id === id) return receipt(previous, shipping.email, hash);
+      if (
+        previous?.id === id &&
+        !!previous.upiRevision === (method === "upi") &&
+        (await get(owned(db, uid))).hasChild(hash)
+      )
+        return receipt(previous, shipping.email, hash);
       throw error;
     }
     return receipt({ ...details, created: Date.now() }, shipping.email, hash);
@@ -409,6 +442,10 @@ async function execute(endpoint, b) {
     return { saved: true };
   }
 
+  if (endpoint === "manage/proof") {
+    if (!/^[a-f0-9]{64}$/.test(b.key)) throw Error("Invalid order.");
+    return (await get(ref(db, "proofs/" + b.key))).val();
+  }
   if (endpoint === "manage/config") {
     const [path, value] = changeConfig(b);
     const patch = { ["shop/" + path]: value };
@@ -434,6 +471,17 @@ async function execute(endpoint, b) {
       throw Error("Order changed. Reopen it and try again.");
     const patch = orderChange(order, b, serverTimestamp());
     const changes = { [privatePath + "/version"]: b.version + 1 };
+    if (b.action === "verifyUPI") {
+      const reference = "upiReferences/" + b.utr;
+      if ((await get(ref(db, reference))).exists())
+        throw Error(
+          "This bank reference was already used. Check the original credit.",
+        );
+      changes[reference] = b.key;
+      changes[privatePath + "/paidAt"] = serverTimestamp();
+      changes[privatePath + "/utr"] = b.utr;
+      changes[privatePath + "/verifiedBy"] = uid;
+    }
     const hidden = ["note", "collect", "refund"].includes(b.action);
     for (const [key, value] of Object.entries(patch)) {
       if (key === "history")

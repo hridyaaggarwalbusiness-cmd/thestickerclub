@@ -224,11 +224,13 @@ export const standard = {
   enabled: true,
   expires: 0,
 };
+export let upi = {};
 export let products = [],
   catalog = [],
   coupons = {},
   settings = {};
 export function configure(config = {}) {
+  upi = config.upi || {};
   settings = { ...defaults, ...config.delivery };
   coupons = { STICK15: standard, ...config.discounts };
   categoryList = config.categories || {

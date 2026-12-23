@@ -105,9 +105,16 @@ const eligible =
 const pending =
   "(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists())";
 const stage = `((${eligible} && newData.val() == 'Cancelled') || (data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))`;
+// Status lives at orders/$key/receipt/status. Validate against the
+// complete proposed tree so a bank reference cannot be reserved separately.
+const proposedRoot = "newData.parent().parent().parent().parent()";
+const privateOrder = proposedRoot + ".child('ops').child($key)";
+const reference = privateOrder + ".child('utr').val()";
+const verifyUPI = `((data.val() == 'Payment review' || data.val() == 'Payment issue') && newData.val() == 'Confirmed' && ${privateOrder}.child('paidAt').val() == now && ${privateOrder}.child('verifiedBy').val() == auth.uid && ${privateOrder}.child('utr').isString() && !root.child('upiReferences').child(${reference}).exists() && ${proposedRoot}.child('upiReferences').child(${reference}).val() == $key)`;
 const status = {
-  ".write": `(${manager}) && (!${pending} || newData.parent().child('cancelApproved').exists()) && newData.parent().child('history').child(newData.val()).exists() && ${stage}`,
-  ".validate": "data.exists() || newData.val() == 'Confirmed'",
+  ".write": `(${manager}) && (!${pending} || newData.parent().child('cancelApproved').exists()) && newData.parent().child('history').child(newData.val()).exists() && (${stage} || (data.val() == 'Payment review' && newData.val() == 'Payment issue') || ${verifyUPI})`,
+  ".validate":
+    "data.exists() || (newData.parent().hasChild('upiRevision') ? newData.val() == 'Payment review' : newData.val() == 'Confirmed')",
 };
 const receipt = shape({
   id: valid("newData.isString() && newData.val().matches(/^ST-[A-F0-9]{32}$/)"),
@@ -166,10 +173,19 @@ receipt.terms[".validate"] +=
 // can still accept older clients up to the first settings change.
 receipt[".validate"] +=
   " && (data.exists() || newData.hasChild('terms') || (!root.child('shop').exists() && (newData.child('code').val() == '' || newData.child('code').val() == 'STICK15')))";
+receipt.upiRevision = valid(
+  "newData.isNumber() && newData.val() == root.child('shop/upi/revision').val() && root.child('shop/upi/enabled').val() == true",
+);
+receipt.payee = valid("newData.val() == root.child('shop/upi/payee').val()");
+receipt[".validate"] +=
+  " && (data.exists() || (newData.hasChild('upiRevision') == newData.hasChild('payee') && newData.hasChild('upiRevision') == newData.parent().parent().parent().child('proofs').child($key).exists()))";
 receipt[".read"] = "auth != null";
 for (const key of ["tracking", "carrier"])
   receipt[key] = {
-    ".write": manager + " && data.parent().exists() && !" + pending,
+    ".write":
+      manager +
+      " && data.parent().exists() && data.parent().child('status').val() != 'Payment review' && data.parent().child('status').val() != 'Payment issue' && !" +
+      pending,
     ".validate":
       "(" + manager + ") && newData.isString() && newData.val().length <= 90",
   };
@@ -238,7 +254,38 @@ const revision = {
   ".validate":
     "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)",
 };
+const image =
+  "newData.isString() && newData.val().length <= 256000 && (newData.val().beginsWith('data:image/webp;base64,UklGR') || newData.val().beginsWith('data:image/jpeg;base64,/9j/'))";
+rules.proofs = {
+  $key: {
+    ".read": manager,
+    ".write":
+      "auth != null && !data.exists() && newData.exists() && !root.child('orders').child($key).exists() && newData.parent().parent().child('orders').child($key).child('uid').val() == auth.uid",
+    ".validate":
+      image +
+      " && newData.parent().parent().child('orders').child($key).child('receipt/status').val() == 'Payment review'",
+  },
+};
+rules.upiReferences = {
+  $utr: {
+    ".read": manager,
+    ".write": `(${manager}) && !data.exists() && newData.exists()`,
+    ".validate":
+      "$utr.matches(/^[0-9]{12}$/) && newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/) && root.child('orders').child(newData.val()).child('receipt/upiRevision').exists() && root.child('orders').child(newData.val()).child('receipt/status').val() != 'Confirmed' && newData.parent().parent().child('orders').child(newData.val()).child('receipt/status').val() == 'Confirmed' && newData.parent().parent().child('ops').child(newData.val()).child('utr').val() == $utr",
+  },
+};
 rules.shop = {
+  upi: {
+    ...revision,
+    ".validate":
+      revision[".validate"] +
+      " && newData.hasChildren(['payee','enabled','qr'])",
+    qr: valid(image),
+    payee: text(1, 80),
+    enabled: valid("newData.isBoolean()"),
+    revision: valid("newData.isNumber()"),
+    $other: deny,
+  },
   ".read": true,
   delivery: revision,
   categories: revision,

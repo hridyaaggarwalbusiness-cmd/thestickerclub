@@ -207,6 +207,76 @@ try {
     89,
   );
   assert.equal((await get(ref(admin, "orders"))).size, 2);
+  const proof =
+    "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+  const setup = { enabled: true, qr: proof, payee: "Test shop", revision: 1 };
+  await deny(set(ref(user, "shop/upi"), setup));
+  await set(ref(admin, "shop/upi"), setup);
+  const payKey = "e".repeat(64),
+    upath = "orders/" + payKey,
+    imagePath = "proofs/" + payKey;
+  const manual = order("SAVE");
+  Object.assign(manual.receipt, {
+    status: "Payment review",
+    upiRevision: 1,
+    payee: setup.payee,
+  });
+  const submission = { [upath]: manual, [imagePath]: proof };
+  await deny(set(ref(user, upath), manual));
+  await deny(set(ref(user, imagePath), proof));
+  await deny(update(ref(user), { ...submission, [imagePath]: "invalid" }));
+  await deny(update(ref(user), { ...submission, [upath]: order("SAVE") }));
+  await update(ref(user), submission);
+  await deny(get(ref(other, imagePath)));
+  await deny(get(ref(user, imagePath)));
+  await deny(set(ref(user, imagePath), proof));
+  assert.equal((await get(ref(admin, imagePath))).val(), proof);
+  const confirm = {
+    status: "Confirmed",
+    "history/Confirmed": serverTimestamp(),
+  };
+  await deny(update(at(admin, upath), confirm));
+  await deny(
+    update(at(admin, upath), {
+      status: "Packing",
+      "history/Packing": serverTimestamp(),
+    }),
+  );
+  await deny(update(at(admin, upath), { tracking: "1234", carrier: "Demo" }));
+  const flag = {
+    status: "Payment issue",
+    "history/Payment issue": serverTimestamp(),
+  };
+  await deny(update(at(user, upath), flag));
+  await update(at(admin, upath), flag);
+  const verify = (key, utr) => ({
+    ["orders/" + key + "/receipt/status"]: "Confirmed",
+    ["orders/" + key + "/receipt/history/Confirmed"]: serverTimestamp(),
+    ["ops/" + key]: {
+      version: 1,
+      paidAt: serverTimestamp(),
+      verifiedBy: "manager",
+      utr,
+    },
+    ["upiReferences/" + utr]: key,
+  });
+  await deny(update(ref(user), verify(payKey, "123456789012")));
+  await update(ref(admin), verify(payKey, "123456789012"));
+  await deny(get(ref(user, "upiReferences/123456789012")));
+  const secondKey = "f".repeat(64);
+  await update(ref(user), {
+    ["orders/" + secondKey]: manual,
+    ["proofs/" + secondKey]: proof,
+  });
+  await deny(update(ref(admin), verify(secondKey, "123456789012")));
+  await update(ref(admin), verify(secondKey, "123456789013"));
+  await update(at(admin, upath), {
+    status: "Packing",
+    "history/Packing": serverTimestamp(),
+  });
+  console.log(
+    "Private UPI evidence, bank review and duplicate reference checks passed.",
+  );
   // Manager sizes are exact. Removing a size must also disable checkout
   // with the old price, even if the starter catalog offered that size.
   const [, resized] = changeConfig({

@@ -33,6 +33,7 @@ import {
   ZoomOut,
   SlidersHorizontal,
   ArrowLeft,
+  QrCode,
   LockKeyhole,
 } from "lucide-react";
 import "@fontsource-variable/dm-sans";
@@ -40,6 +41,7 @@ import "@fontsource-variable/fraunces/full.css";
 import "./style.css";
 import "./shop.css";
 import {
+  upi,
   categories,
   collections,
   products,
@@ -53,7 +55,8 @@ import {
   price,
   totals,
 } from "./catalog";
-import { reviewPending, canRequest } from "./operations";
+import PaymentImage from "./PaymentImage";
+import { awaitingUPI, reviewPending, canRequest } from "./operations";
 import CustomerGate from "./CustomerGate";
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
@@ -1030,6 +1033,9 @@ function Field({ field: [name, label, type, autocomplete], value }) {
 const dataOf = (e) => Object.fromEntries(new FormData(e.currentTarget));
 function Checkout() {
   const { cart, user, code, savedCode, setCode, online, complete } = useStore(),
+    [payment, choose] = useState("cod"),
+    [proof, attach] = useState(""),
+    [quote, lock] = useState(null),
     [promo, setPromo] = useState(code),
     [msg, message] = useState(""),
     [busy, setBusy] = useState(false),
@@ -1053,6 +1059,34 @@ function Checkout() {
       />
     );
   const bill = totals(cart, code);
+  const manual = payment === "upi";
+  const changed =
+    manual &&
+    (!upi.enabled ||
+      quote?.revision !== upi.revision ||
+      quote?.total !== bill.total ||
+      quote?.cart !== JSON.stringify(cart));
+  function selectPayment(method) {
+    if (
+      manual &&
+      !window.confirm(
+        "Switch payment method? Only switch if you have not paid. If you paid, keep the screenshot and contact support.",
+      )
+    )
+      return;
+    choose(method);
+    attach("");
+    err("");
+    lock(
+      method === "upi"
+        ? {
+            revision: upi.revision,
+            total: bill.total,
+            cart: JSON.stringify(cart),
+          }
+        : null,
+    );
+  }
   async function submit(e) {
     e.preventDefault();
     if (busy) return;
@@ -1060,9 +1094,12 @@ function Checkout() {
     setBusy(true);
     try {
       const { method, ...address } = dataOf(e);
+      if (method !== payment || (manual && (!proof || changed)))
+        throw Error("Check your payment details before submitting.");
       const out = await api("orders", {
         address,
         method,
+        ...(manual ? { proof, upiRevision: quote.revision } : {}),
         items: cart,
         expected: bill.total,
         code,
@@ -1074,7 +1111,12 @@ function Checkout() {
       }
       complete(out);
     } catch (ex) {
-      err(ex.message);
+      err(
+        ex.message +
+          (manual
+            ? " If you paid, do not pay again. Check Your orders and contact support with your bank reference."
+            : ""),
+      );
       setBusy(false);
     }
   }
@@ -1107,12 +1149,94 @@ function Checkout() {
           <small>Delivery within India in {settings.days} business days.</small>
           <h3>Payment method</h3>
           <label className="payment">
-            <input type="radio" defaultChecked value="cod" name="method" />
+            <input
+              type="radio"
+              disabled={busy}
+              checked={payment === "cod"}
+              onChange={() => selectPayment("cod")}
+              value="cod"
+              name="method"
+            />
             Cash on delivery <Truck />
           </label>
+          {((upi.enabled && bill.total > 0) || manual) && (
+            <>
+              <label className="payment">
+                <input
+                  type="radio"
+                  name="method"
+                  value="upi"
+                  checked={manual}
+                  disabled={busy}
+                  onChange={() => selectPayment("upi")}
+                />
+                Pay by UPI <QrCode />
+              </label>
+              {manual &&
+                (changed ? (
+                  <div role="alert" className="reviewNote">
+                    Payment details changed. Do not pay again. If you already
+                    paid,{" "}
+                    <a className="textlink" href="#/contact">
+                      contact support
+                    </a>{" "}
+                    with your bank reference. Otherwise reselect your payment
+                    method.
+                  </div>
+                ) : (
+                  <section className="upiPay">
+                    <strong>
+                      Pay {money(bill.total)} to {upi.payee}
+                    </strong>
+                    <p>
+                      Scan with your UPI app. Check the recipient and enter the
+                      exact total, including delivery.
+                    </p>
+                    <img
+                      className="payQR"
+                      src={upi.qr}
+                      alt="Store UPI payment QR code"
+                    />
+                    <a
+                      download={
+                        upi.qr.startsWith("data:image/jpeg")
+                          ? "sticker-club-upi.jpg"
+                          : "sticker-club-upi.webp"
+                      }
+                      className="textlink"
+                      href={upi.qr}
+                    >
+                      Save QR to scan from your gallery
+                    </a>
+                    <h4>Attach proof of payment</h4>
+                    <p>
+                      Include the successful payment, recipient, amount and UPI
+                      reference. Hide your balance and unrelated details. Never
+                      share a PIN or OTP.
+                    </p>
+                    <PaymentImage
+                      value={proof}
+                      change={attach}
+                      disabled={busy}
+                    />
+                    <small>
+                      Our team checks the bank credit before confirming your
+                      order.
+                    </small>
+                  </section>
+                ))}
+            </>
+          )}
           {online && (
             <label className="payment">
-              <input type="radio" name="method" value="stripe" />
+              <input
+                type="radio"
+                name="method"
+                value="stripe"
+                checked={payment === "stripe"}
+                disabled={busy}
+                onChange={() => selectPayment("stripe")}
+              />
               Pay online with Stripe
               <LockKeyhole />
             </label>
@@ -1126,7 +1250,7 @@ function Checkout() {
               aria-label="Promo code"
               placeholder="Promo code"
               value={promo}
-              disabled={!!code}
+              disabled={!!code || manual || busy}
               onChange={(e) => setPromo(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
@@ -1138,11 +1262,17 @@ function Checkout() {
             <button
               className="btn dark"
               type="button"
+              disabled={manual || busy}
               onClick={() => (code ? (setCode(""), setPromo("")) : apply())}
             >
               {code ? "Remove" : "Apply"}
             </button>
           </div>
+          {manual && (
+            <small>
+              To edit a coupon, switch payment methods before paying.
+            </small>
+          )}
           {savedCode && !code && (
             <small>
               Coupon {savedCode} is not applied. Check the minimum or expiry.{" "}
@@ -1154,8 +1284,21 @@ function Checkout() {
           {msg && <p className="error">{msg}</p>}
           <Amounts bill={bill} />
           {error && <p className="error">{error}</p>}
-          <button disabled={busy} className="btn gold full">
-            {busy ? "Processing…" : "Place Order"} <ArrowRight />
+          {manual && !proof && !changed && (
+            <small className="proofNeeded">
+              Attach your payment screenshot to place the order.
+            </small>
+          )}
+          <button
+            disabled={busy || (manual && (!proof || changed))}
+            className="btn gold full"
+          >
+            {busy
+              ? "Processing…"
+              : manual
+                ? "I’ve paid · Place order"
+                : "Place Order"}{" "}
+            <ArrowRight />
           </button>
         </div>
       </form>
@@ -1197,11 +1340,22 @@ function Order({ order, success = false, tracked = false }) {
         <div className="center">
           <Check className="tick" />
           <h2>
-            {item.status === "Cancelled"
-              ? "Order cancelled"
-              : "Order confirmed"}
+            {awaitingUPI(item)
+              ? "Order placed"
+              : item.status === "Cancelled"
+                ? "Order cancelled"
+                : "Order confirmed"}
           </h2>
-          <p>Keep your order number for tracking on another device.</p>
+          {item.status === "Payment review" ? (
+            <small className="reviewCaption">
+              Our team is verifying your UPI payment. We’ll confirm your order
+              once the payment is verified.
+            </small>
+          ) : (
+            !awaitingUPI(item) && (
+              <p>Keep your order number for tracking on another device.</p>
+            )
+          )}
         </div>
       )}
       <div className="row">
@@ -1210,8 +1364,35 @@ function Order({ order, success = false, tracked = false }) {
       </div>
       <small>
         {new Date(item.created).toLocaleDateString("en-IN")} ·{" "}
-        {item.method === "cod" ? "Cash on delivery" : "Paid online"}
+        {item.method === "upi"
+          ? awaitingUPI(item)
+            ? "UPI · " + item.payee
+            : "UPI · Payment verified"
+          : item.method === "cod"
+            ? "Cash on delivery"
+            : "Paid online"}
       </small>
+      {!success && item.status === "Payment review" && (
+        <small className="reviewCaption">
+          We’re checking the bank credit. No further payment is needed.
+        </small>
+      )}
+      {item.status === "Payment issue" && (
+        <div className="reviewNote">
+          We couldn’t match your payment to a bank credit. Please{" "}
+          <a className="textlink" href="#/contact">
+            contact support
+          </a>{" "}
+          with your order number and UPI reference. Do not pay again.
+        </div>
+      )}
+      {item.method === "upi" &&
+        ["Cancelled", "Returned"].includes(item.status) && (
+          <small className="reviewCaption">
+            Refunds are handled separately by our team. Contact support for the
+            refund status.
+          </small>
+        )}
       {item.carrier && (
         <p>
           Shipment · {item.carrier} · {item.tracking}
@@ -1627,6 +1808,9 @@ function Information({ page }) {
       </p>
       <h3>Returns & cancellations</h3>
       <p>
+        UPI payments are checked manually against bank credits. If your bank
+        shows a debit, never pay twice. Contact us with your order number and
+        transaction reference. Refunds are handled separately by the store.{" "}
         Request cancellation in <a href="#/orders">Your orders</a> before
         dispatch. Shipping pauses during review. The order is cancelled only if
         the store approves. For other changes or if an item is damaged or
@@ -1640,12 +1824,13 @@ function Information({ page }) {
       </p>
       <h3>Privacy</h3>
       <p>
-        We store checkout and account information to fulfill and track orders,
-        and messages to handle support requests. This browser stores your cart,
-        wishlist and a session that lets you see past orders. Anyone using the
-        same browser profile may see those orders. On a shared device, sign out
-        from My account when you finish. Contact us for data access or deletion
-        requests.
+        We store UPI screenshots privately for manual bank reconciliation. Only
+        store managers can retrieve these uploads. We store checkout and account
+        information to fulfill and track orders, and messages to handle support
+        requests. This browser stores your cart, wishlist and a session that
+        lets you see past orders. Anyone using the same browser profile may see
+        those orders. On a shared device, sign out from My account when you
+        finish. Contact us for data access or deletion requests.
       </p>
     </div>
   );

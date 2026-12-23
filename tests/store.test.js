@@ -1,3 +1,4 @@
+import { summary } from "../src/operations.js";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn, execFileSync } from "node:child_process";
@@ -121,7 +122,63 @@ test(
           : resolved.cancelDeclined,
       );
     }
+    const proof =
+      "data:image/webp;base64,UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA";
+    const manual = {
+      ...body,
+      key: randomUUID(),
+      method: "upi",
+      upiRevision: 1,
+      proof,
+    };
+    await send("orders", manual, 400);
+    await send("manage/config", {
+      type: "upi",
+      value: { enabled: true, qr: proof, payee: "Test shop" },
+    });
+    await send("orders", { ...manual, proof: null }, 400);
+    await send("orders", { ...manual, upiRevision: 2 }, 400);
+    const pendingUPI = await send("orders", manual);
+    assert.equal(pendingUPI.status, "Payment review");
+    assert.equal((await send("orders", manual)).id, pendingUPI.id);
+    assert.ok(!JSON.stringify(pendingUPI).includes(proof));
+    assert.equal(await send("manage/proof", { id: pendingUPI.id }), proof);
+    const check = {
+      id: pendingUPI.id,
+      action: "verifyUPI",
+      utr: "012345678901",
+      amount: 138,
+    };
+    await send("manage/status", { id: pendingUPI.id, status: "Packing" }, 400);
+    await send("manage/status", { ...check, amount: 137 }, 400);
+    await send("manage/status", { ...check, utr: "123" }, 400);
+    await send("manage/status", { id: pendingUPI.id, action: "flagUPI" });
+    const held = summary([pendingUPI]);
+    assert.deepEqual(
+      [held.booked, held.collected, held.unpaid, held.units],
+      [0, 0, 0, 0],
+    );
+    await send("manage/status", check);
+    await send("manage/status", check, 400);
+    const confirmed = (await send("manage")).orders.find(
+      (o) => o.id === pendingUPI.id,
+    );
+    assert.equal(confirmed.status, "Confirmed");
+    assert.equal(summary([confirmed]).collected, 138);
+    const tracked = await send("track", {
+      id: pendingUPI.id,
+      email: address.email,
+    });
+    assert.ok(!tracked.utr && !tracked.proof);
+    const duplicate = await send("orders", { ...manual, key: randomUUID() });
+    await send("manage/status", { ...check, id: duplicate.id }, 400);
+    assert.equal(
+      (await send("track", { id: duplicate.id, email: address.email })).status,
+      "Payment review",
+    );
     await send("logout", {});
+    await send("manage/proof", { id: pendingUPI.id }, 403);
+    await send("orders", { ...manual, key: randomUUID() }, 400);
     await send("orders", undefined, 401);
     const guest = await send("orders", { ...body, key: randomUUID() });
     assert.equal(

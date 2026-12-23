@@ -1455,3 +1455,74 @@ button.reviewQueue {
 .reviewBox .tools {
   flex-wrap: wrap;
 }
+.upiSettings {
+  margin-top: 22px;
+  padding: 24px;
+}
+.upiSettings .two {
+  align-items: start;
+  gap: 28px;
+}
+.upiSettings p,
+.upiReview p {
+  line-height: 1.55;
+  color: #665d50;
+}
+.upiSettings .check,
+.upiReview .check {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  line-height: 1.5;
+}
+.upiSettings .check input,
+.upiReview .check input {
+  flex: none;
+  margin-top: 4px;
+}
+.upiReview {
+  overflow-wrap: anywhere;
+}
+.upiReview .tools {
+  flex-wrap: wrap;
+}
+.upiReview button {
+  white-space: normal;
+}
+button.proofViewer {
+  display: block;
+  width: 100%;
+  height: auto;
+  padding: 12px;
+  margin: 16px 0;
+  cursor: zoom-in;
+  overflow: auto;
+  background: #faf7ef;
+}
+.proofViewer img {
+  display: block;
+  max-width: 100%;
+  max-height: 330px;
+  margin: 0 auto 10px;
+  object-fit: contain;
+}
+button.proofViewer.zoomed {
+  cursor: zoom-out;
+}
+.proofViewer.zoomed img {
+  max-height: none;
+  max-width: none;
+  width: auto;
+}
+.proofViewer span {
+  font-size: 12px;
+}
+@media (max-width: 650px) {
+  .upiSettings .two {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+  .upiSettings {
+    padding: 16px;
+  }
+}

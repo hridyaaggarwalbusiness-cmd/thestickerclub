@@ -1,0 +1,47 @@
+.paymentImage {
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  margin: 16px 0;
+  min-width: 0;
+}
+.paymentImage img {
+  display: block;
+  max-width: 100%;
+  max-height: 290px;
+  margin: 0 auto 8px;
+  border: 1px solid #e4dacc;
+  border-radius: 10px;
+  background: #fff;
+  object-fit: contain;
+}
+.paymentImage label {
+  position: relative;
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 14px 8px;
+  border: 1px dashed #946219;
+  border-radius: 12px;
+  background: #fff8e9;
+  color: #492f06;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.paymentImage label:focus-within {
+  outline: 2px solid #96641e;
+}
+.paymentImage label input[type="file"] {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.paymentImage [role="alert"] {
+  color: #a13022;
+}

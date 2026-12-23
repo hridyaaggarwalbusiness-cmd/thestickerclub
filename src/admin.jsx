@@ -55,6 +55,7 @@ import {
   watchLocal,
 } from "./bridge";
 import {
+  upi,
   catalog,
   categories,
   collections,
@@ -67,6 +68,9 @@ import {
 } from "./catalog";
 import {
   dateKey,
+  awaitingUPI,
+  booked,
+  validImage,
   summary,
   paid,
   collected,
@@ -74,6 +78,7 @@ import {
   reviewPending,
   transitions,
 } from "./operations";
+import PaymentImage from "./PaymentImage";
 import "./admin.css";
 const storeURL = hosted ? "https://stickkerclub.web.app/" : "/";
 const cash = (n) => "₹" + Number(n).toLocaleString("en-IN");
@@ -131,6 +136,7 @@ function exportOrders(rows) {
       "Shipping",
       "Total",
       "Method",
+      "UPI reference",
       "Collected",
       "Refunded",
       "Net receipts",
@@ -155,6 +161,7 @@ function exportOrders(rows) {
       o.bill.shipping,
       o.bill.total,
       o.method,
+      o.utr,
       paid(o) ? o.bill.total : 0,
       o.refunded || 0,
       collected(o),
@@ -172,6 +179,7 @@ const pages = {
   Customers: Users,
   Coupons: TicketPercent,
   Shipping: Truck,
+  Payments: Wallet,
   Reports: ChartNoAxesCombined,
   Inbox: Mail,
 };
@@ -524,6 +532,7 @@ function Workspace({
   const orders = data?.orders || [],
     messages = data?.messages || [],
     pending = orders.filter((o) => o.status === "Confirmed").length,
+    payments = orders.filter(awaitingUPI).length,
     reviews = orders.filter(reviewPending).length,
     unread = messages.filter((m) => !m.closed).length;
   useEffect(() => {
@@ -583,7 +592,7 @@ function Workspace({
           <nav>
             {Object.entries(pages).map(([name, I], i) => (
               <React.Fragment key={name}>
-                {[0, 4, 7].includes(i) && (
+                {[0, 4, 8].includes(i) && (
                   <small>
                     {i === 0 ? "Workspace" : i === 4 ? "Business" : "Support"}
                   </small>
@@ -599,6 +608,7 @@ function Workspace({
                   <I />
                   {name}
                   {name === "Orders" && pending > 0 && <b>{pending}</b>}
+                  {name === "Payments" && !!payments && <b>{payments}</b>}
                   {name === "Inbox" && unread > 0 && <b>{unread}</b>}
                 </a>
               </React.Fragment>
@@ -700,6 +710,13 @@ function Workspace({
             <Icon icon={Mail} label="Open inbox" onClick={() => go("Inbox")} />
           </header>
           <div className="content" key={page}>
+            {page !== "Payments" && !!payments && (
+              <button className="reviewQueue" onClick={() => go("Payments")}>
+                <Wallet /> {payments} UPI{" "}
+                {payments === 1 ? "payment" : "payments"} awaiting verification{" "}
+                <ArrowRight />
+              </button>
+            )}
             {!!reviews && (
               <button
                 className="reviewQueue"
@@ -734,6 +751,8 @@ function Workspace({
               <Stickers />
             ) : page === "Coupons" ? (
               <Coupons />
+            ) : page === "Payments" ? (
+              <Payments />
             ) : page === "Shipping" ? (
               <Shipping />
             ) : page === "Customers" ? (
@@ -744,7 +763,9 @@ function Workspace({
           </div>
         </main>
       </div>
-      {selected && modal?.type === "order" && <OrderPanel o={selected} />}
+      {selected && modal?.type === "order" && (
+        <OrderPanel key={keyOf(selected)} o={selected} />
+      )}
       {modal?.type === "categories" && <CategoryEditor />}
       {modal?.type === "sticker" && <StickerEditor p={modal.p} />}
       {modal?.type === "coupon" && <CouponEditor c={modal.c} />}
@@ -800,9 +821,7 @@ function Dashboard({ reports }) {
     a = summary(rows),
     pending = orders.filter((o) => o.status === "Confirmed"),
     items = {};
-  for (const o of rows.filter(
-    (o) => !["Cancelled", "Returned"].includes(o.status),
-  ))
+  for (const o of rows.filter(booked))
     for (const i of o.items) {
       const x = (items[i.id] ??= { ...originalItem(i), units: 0, total: 0 });
       x.units += i.qty;
@@ -996,11 +1015,7 @@ function Chart({ rows, range }) {
       b = series.find((b) => b.from <= t && b.until >= t);
     if (b)
       b.value +=
-        metric === "collected"
-          ? collected(o)
-          : ["Cancelled", "Returned"].includes(o.status)
-            ? 0
-            : o.bill.total;
+        metric === "collected" ? collected(o) : !booked(o) ? 0 : o.bill.total;
   }
   const max = Math.max(100, ...series.map((x) => x.value)),
     h = Math.ceil(max / 100) * 100;
@@ -1088,11 +1103,13 @@ function OrderTable({ rows, compact = false }) {
                   <td>
                     {o.refunded
                       ? "Refunded " + cash(o.refunded)
-                      : paid(o)
-                        ? "Collected"
-                        : o.status === "Cancelled" || o.status === "Returned"
-                          ? "Closed"
-                          : "COD due"}
+                      : awaitingUPI(o)
+                        ? "UPI · On hold"
+                        : paid(o)
+                          ? "Collected"
+                          : o.status === "Cancelled" || o.status === "Returned"
+                            ? "Closed"
+                            : "COD due"}
                   </td>
                 )}
                 <td>
@@ -1146,15 +1163,18 @@ function Orders() {
         o.shipping.phone,
         o.email,
         o.tracking,
+        o.utr,
         o.code,
         o.items.map((i) => originalItem(i).name),
       ) &&
       (pay === "All payments" ||
-        (pay === "Refunded"
-          ? o.refunded
-          : pay === "Collected"
-            ? paid(o)
-            : !paid(o) && !["Cancelled", "Returned"].includes(o.status))),
+        (pay === "UPI"
+          ? o.method === "upi"
+          : pay === "Refunded"
+            ? o.refunded
+            : pay === "Collected"
+              ? paid(o)
+              : o.method === "cod" && !paid(o) && booked(o))),
   );
   return (
     <>
@@ -1193,9 +1213,11 @@ function Orders() {
             value={pay}
             onChange={(e) => pick(e.target.value)}
           >
-            {["All payments", "COD due", "Collected", "Refunded"].map((s) => (
-              <option key={s}>{s}</option>
-            ))}
+            {["All payments", "UPI", "COD due", "Collected", "Refunded"].map(
+              (s) => (
+                <option key={s}>{s}</option>
+              ),
+            )}
           </select>
           <label>
             From{" "}
@@ -1231,6 +1253,246 @@ function Orders() {
     </>
   );
 }
+function Payments() {
+  const { orders } = useAdmin();
+  const waiting = orders.filter(awaitingUPI);
+  return (
+    <>
+      <Title
+        name="UPI payments"
+        description="Review bank credits and manage the QR code shown at checkout."
+      />
+      <section className="box">
+        <h2>Needs review · {waiting.length}</h2>
+        {waiting.length ? (
+          <OrderTable rows={waiting} />
+        ) : (
+          <p>No outstanding UPI payments.</p>
+        )}
+      </section>
+      <UPISettings key={upi.revision || 0} />
+    </>
+  );
+}
+function UPISettings() {
+  const { save, busy } = useAdmin();
+  const [qr, setQR] = useState(upi.qr || ""),
+    [payee, name] = useState(upi.payee || ""),
+    [enabled, toggle] = useState(!!upi.enabled),
+    [checked, check] = useState(false);
+  function submit(e) {
+    e.preventDefault();
+    if (enabled && (!checked || !qr)) return;
+    save(
+      "config",
+      {
+        type: "upi",
+        revision: upi.revision || 0,
+        value: { qr, payee, enabled },
+      },
+      enabled ? "UPI is active at checkout" : "UPI is disabled",
+    );
+  }
+  return (
+    <form onSubmit={submit} className="box upiSettings">
+      <div className="bar">
+        <h2>Checkout QR code</h2>
+        <Tag value={upi.enabled ? "Live" : "Off"} />
+      </div>
+      <p>
+        Use a static, amount-free UPI QR for your store. Upload just the code,
+        with its white border. This image and recipient name will be public.
+      </p>
+      <div className="two">
+        <PaymentImage
+          qr
+          value={qr}
+          change={(v) => {
+            setQR(v);
+            check(false);
+          }}
+          disabled={busy}
+        />
+        <div>
+          <Field
+            title="Recipient name shown by UPI"
+            value={payee}
+            maxLength={80}
+            onChange={(e) => {
+              name(e.target.value);
+              check(false);
+            }}
+            placeholder="Name on the receiving account"
+          />
+          <label className="check">
+            <input
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => toggle(e.target.checked)}
+            />{" "}
+            Offer UPI at checkout
+          </label>
+          {enabled && (
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={checked}
+                onChange={(e) => check(e.target.checked)}
+                required
+              />{" "}
+              I scanned this preview, verified the recipient and checked that
+              the amount is editable.
+            </label>
+          )}
+          <p>
+            Check the preview without sending money. Disable UPI here to keep
+            only cash on delivery. Existing orders stay available for review.
+          </p>
+          <button
+            className="gold"
+            disabled={busy || !qr || !payee.trim() || (enabled && !checked)}
+          >
+            Save UPI settings
+          </button>
+        </div>
+      </div>
+    </form>
+  );
+}
+function UPIReview({ o, act, busy }) {
+  const [image, set] = useState(null),
+    [error, fail] = useState(""),
+    [decoded, ready] = useState(false),
+    [zoom, expand] = useState(false),
+    [retry, reload] = useState(0);
+  useEffect(() => {
+    let active = true;
+    fail("");
+    set(null);
+    ready(false);
+    api("manage/proof", { id: o.id, key: o.key })
+      .then((data) => {
+        if (!validImage(data)) throw Error("Payment image unavailable.");
+        if (active) set(data);
+      })
+      .catch((e) => {
+        if (active) fail(e.message);
+      });
+    return () => {
+      active = false;
+    };
+  }, [o.id, retry]);
+  function verify(e) {
+    e.preventDefault();
+    if (!decoded || busy) return;
+    const { utr, amount } = info(e);
+    if (+amount !== o.bill.total)
+      return alert("The credit does not match this order total.");
+    if (
+      confirm(
+        "Confirm the bank credit of " +
+          cash(o.bill.total) +
+          " for " +
+          o.id +
+          " with reference " +
+          utr +
+          "? This records payment and releases the order for packing.",
+      )
+    )
+      act("verifyUPI", { utr, amount: +amount });
+  }
+  return (
+    <section className="piece upiReview">
+      <h3>UPI · {cash(o.bill.total)}</h3>
+      <small>
+        Recipient · {o.payee} · QR version {o.upiRevision}
+      </small>
+      {image ? (
+        <button
+          className={"proofViewer" + (zoom ? " zoomed" : "")}
+          onClick={() => expand(!zoom)}
+          aria-label="Zoom payment screenshot"
+        >
+          <img
+            src={image}
+            alt="Customer payment screenshot"
+            onLoad={() => ready(true)}
+            onError={() => {
+              ready(false);
+              set(null);
+              fail(
+                "Unable to display this image. Flag the issue and contact the customer.",
+              );
+            }}
+          />
+          <span>{zoom ? "Fit screenshot" : "Enlarge screenshot"}</span>
+        </button>
+      ) : error ? (
+        <p role="alert">
+          {error} <button onClick={() => reload(retry + 1)}>Retry</button>
+        </p>
+      ) : (
+        <p>Loading payment screenshot…</p>
+      )}
+      {awaitingUPI(o) ? (
+        <>
+          <p>
+            <b>Check your bank statement.</b> Match the recipient, credited
+            amount, date and UPI reference. A screenshot alone cannot confirm a
+            successful payment.
+          </p>
+          <form onSubmit={verify}>
+            <Field
+              title="Bank reference (12-digit UTR)"
+              name="utr"
+              pattern="[0-9]{12}"
+              inputMode="numeric"
+              maxLength="12"
+              autoComplete="off"
+            />
+            <Field
+              title="Amount credited (₹)"
+              name="amount"
+              type="number"
+              min="1"
+              step="0.01"
+              autoComplete="off"
+            />
+            <label className="check">
+              <input type="checkbox" required /> I verified this credit in the
+              store’s bank account.
+            </label>
+            <div className="tools">
+              <button className="gold" disabled={busy || !decoded}>
+                Verify payment & confirm order
+              </button>
+              {o.status === "Payment review" && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() =>
+                    confirm(
+                      "Flag this payment as unmatched? The customer will see instructions to contact support. Shipping stays on hold.",
+                    ) && act("flagUPI")
+                  }
+                >
+                  Flag payment issue
+                </button>
+              )}
+            </div>
+          </form>
+        </>
+      ) : (
+        <p>
+          Bank reference · <b>{o.utr}</b>
+          <br />
+          Verified {when(o.paidAt, true)}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function OrderPanel({ o }) {
   const { save, busy } = useAdmin(),
     s = o.shipping;
@@ -1248,6 +1510,7 @@ function OrderPanel({ o }) {
         <Tag value={o.status} />
       </div>
       <h3 className="long">{o.id}</h3>
+      {o.method === "upi" && <UPIReview o={o} act={act} busy={busy} />}
       {reviewPending(o) && (
         <div className="piece reviewBox">
           <h3>Cancellation requested</h3>
@@ -1282,7 +1545,11 @@ function OrderPanel({ o }) {
       )}
       <small>
         {when(o.created, true)} ·{" "}
-        {o.method === "cod" ? "Cash on delivery" : "Online payment"}
+        {o.method === "upi"
+          ? "UPI"
+          : o.method === "cod"
+            ? "Cash on delivery"
+            : "Online payment"}
       </small>
       <div className="piece">
         <h3>Deliver to</h3>
@@ -1332,7 +1599,7 @@ function OrderPanel({ o }) {
       <div className="piece">
         <h3>Order history</h3>
         {Object.entries({
-          Confirmed: o.created,
+          [o.method === "upi" ? "Order placed" : "Confirmed"]: o.created,
           ...(o.cancelRequested && {
             "Cancellation requested": o.cancelRequested,
           }),
@@ -1343,7 +1610,9 @@ function OrderPanel({ o }) {
             "Cancellation approved": o.cancelApproved,
           }),
           ...o.history,
-          ...(o.status !== "Confirmed" && !o.history?.[o.status]
+          ...(o.status !== "Payment review" &&
+          o.status !== "Confirmed" &&
+          !o.history?.[o.status]
             ? { [o.status]: null }
             : {}),
         })
@@ -1394,13 +1663,23 @@ function OrderPanel({ o }) {
               (o.paidAt ? " · " + when(o.paidAt, true) : "")
             : ["Cancelled", "Returned"].includes(o.status)
               ? "No payment collected"
-              : "Awaiting collection"}
+              : awaitingUPI(o)
+                ? "UPI payment unverified"
+                : "Awaiting collection"}
         </p>
         {Object.values(o.refunds || {}).map((r) => (
           <p key={r.at}>
             Refund · {cash(r.amount)} · {when(r.at, true)}
           </p>
         ))}
+        {o.method === "upi" &&
+          ["Cancelled", "Returned"].includes(o.status) &&
+          collected(o) > 0 && (
+            <p role="alert">
+              Review the outstanding {cash(collected(o))}. Refunds must be sent
+              through your bank and recorded here separately.
+            </p>
+          )}
         {paid(o) && <b>Net collected · {cash(collected(o))}</b>}
         {!paid(o) && o.status === "Delivered" && (
           <button
@@ -1447,39 +1726,42 @@ function OrderPanel({ o }) {
           </form>
         )}
       </div>
-      {!reviewPending(o) && !["Cancelled", "Returned"].includes(o.status) && (
-        <form
-          className="piece noPrint"
-          onSubmit={(e) => {
-            e.preventDefault();
-            act("shipping", info(e));
-          }}
-        >
-          <h3>Shipment tracking</h3>
-          <small>
-            After booking the shipment, enter the courier name and the tracking
-            or AWB number from the shipping label. Saving shares both with the
-            customer. Mark the order Shipped separately when you hand it over.
-          </small>
-          <div className="two">
-            <Field
-              title="Courier"
-              name="carrier"
-              placeholder="e.g. Delhivery"
-              maxLength="80"
-              defaultValue={o.carrier}
-            />
-            <Field
-              title="Tracking number"
-              name="tracking"
-              placeholder="Tracking or AWB number"
-              maxLength="90"
-              defaultValue={o.tracking}
-            />
-          </div>
-          <button disabled={busy}>Save tracking</button>
-        </form>
-      )}
+      {!awaitingUPI(o) &&
+        !reviewPending(o) &&
+        !["Cancelled", "Returned"].includes(o.status) && (
+          <form
+            className="piece noPrint"
+            onSubmit={(e) => {
+              e.preventDefault();
+              act("shipping", info(e));
+            }}
+          >
+            <h3>Shipment tracking</h3>
+            <small>
+              After booking the shipment, enter the courier name and the
+              tracking or AWB number from the shipping label. Saving shares both
+              with the customer. Mark the order Shipped separately when you hand
+              it over.
+            </small>
+            <div className="two">
+              <Field
+                title="Courier"
+                name="carrier"
+                placeholder="e.g. Delhivery"
+                maxLength="80"
+                defaultValue={o.carrier}
+              />
+              <Field
+                title="Tracking number"
+                name="tracking"
+                placeholder="Tracking or AWB number"
+                maxLength="90"
+                defaultValue={o.tracking}
+              />
+            </div>
+            <button disabled={busy}>Save tracking</button>
+          </form>
+        )}
       <form
         className="piece noPrint"
         onSubmit={(e) => {

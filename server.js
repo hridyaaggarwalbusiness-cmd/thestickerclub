@@ -4,9 +4,14 @@ import helmet from "helmet";
 import Stripe from "stripe";
 import { scrypt, randomBytes, timingSafeEqual, createHash } from "node:crypto";
 import { promisify } from "node:util";
-import { sql, receipt } from "./db.js";
-import { changeConfig, orderChange, canRequest } from "./src/operations.js";
-import { totals, configure, orderLine } from "./src/catalog.js";
+import { db, sql, receipt } from "./db.js";
+import {
+  validImage,
+  changeConfig,
+  orderChange,
+  canRequest,
+} from "./src/operations.js";
+import { upi, totals, configure, orderLine } from "./src/catalog.js";
 const app = express(),
   dev = process.argv.includes("--dev"),
   port = Number(process.env.PORT || 3000);
@@ -251,7 +256,7 @@ app.post("/api/orders", limit(40), async (req, res) => {
   const { address: a, method, key, items, code } = req.body;
   if (
     !a ||
-    !["cod", "stripe"].includes(method) ||
+    !["cod", "upi", "stripe"].includes(method) ||
     (method === "stripe" && !stripe) ||
     typeof key !== "string" ||
     !/^[a-f0-9-]{36}$/i.test(key)
@@ -276,6 +281,15 @@ app.post("/api/orders", limit(40), async (req, res) => {
   try {
     configure(config());
     bill = totals(items, code);
+    if (
+      method === "upi" &&
+      (!req.user ||
+        !validImage(req.body.proof) ||
+        !upi.enabled ||
+        !(bill.total > 0) ||
+        req.body.upiRevision !== upi.revision)
+    )
+      failure("Sign in and check the QR code and payment image.");
     if (req.body.expected !== undefined && req.body.expected !== bill.total)
       failure("Prices have changed. Refresh and review your order.");
   } catch (ex) {
@@ -287,48 +301,71 @@ app.post("/api/orders", limit(40), async (req, res) => {
   );
   let row = sql("SELECT * FROM orders WHERE ref=?").get(ref);
   const isNew = !row;
-  if (isNew) {
-    const id = "ST-" + randomBytes(6).toString("hex").toUpperCase();
-    sql(
-      "INSERT INTO orders(id,ref,uid,email,shipping,items,bill,method,status,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
-    ).run(
-      id,
-      ref,
-      req.user?.id ?? null,
-      addr,
-      JSON.stringify(shipping),
-      JSON.stringify(lines),
-      JSON.stringify(bill),
-      method,
-      method === "cod" ? "Confirmed" : "Pending payment",
-      new Date().toISOString(),
-    );
-    if (!req.user) {
-      const maxAge = 365 * 86400000;
-      const session = req.guest ? null : token();
-      if (session)
-        res.cookie("stick_session", session, {
-          httpOnly: true,
-          sameSite: "lax",
-          secure:
-            req.secure ||
-            req.get("x-forwarded-proto") === "https" ||
-            STORE_URL?.startsWith("https://"),
-          maxAge,
-        });
-      sql("DELETE FROM guest_orders WHERE expires<=?").run(Date.now());
-      sql("INSERT INTO guest_orders VALUES(?,?,?)").run(
-        session ? digest(session) : req.sid,
+  if (method === "upi") db.exec("BEGIN IMMEDIATE");
+  try {
+    if (isNew) {
+      const id = "ST-" + randomBytes(6).toString("hex").toUpperCase();
+      sql(
+        "INSERT INTO orders(id,ref,uid,email,shipping,items,bill,method,status,created) VALUES(?,?,?,?,?,?,?,?,?,?)",
+      ).run(
         id,
-        Date.now() + maxAge,
+        ref,
+        req.user?.id ?? null,
+        addr,
+        JSON.stringify(shipping),
+        JSON.stringify(lines),
+        JSON.stringify(bill),
+        method,
+        method === "upi"
+          ? "Payment review"
+          : method === "cod"
+            ? "Confirmed"
+            : "Pending payment",
+        new Date().toISOString(),
       );
+      if (method === "upi")
+        sql("INSERT INTO upi_payments(id,proof) VALUES(?,?)").run(
+          id,
+          req.body.proof,
+        );
+      if (!req.user) {
+        const maxAge = 365 * 86400000;
+        const session = req.guest ? null : token();
+        if (session)
+          res.cookie("stick_session", session, {
+            httpOnly: true,
+            sameSite: "lax",
+            secure:
+              req.secure ||
+              req.get("x-forwarded-proto") === "https" ||
+              STORE_URL?.startsWith("https://"),
+            maxAge,
+          });
+        sql("DELETE FROM guest_orders WHERE expires<=?").run(Date.now());
+        sql("INSERT INTO guest_orders VALUES(?,?,?)").run(
+          session ? digest(session) : req.sid,
+          id,
+          Date.now() + maxAge,
+        );
+      }
+      row = getOrder(id);
     }
-    row = getOrder(id);
+    sql("INSERT OR IGNORE INTO ops VALUES(?,?)").run(
+      row.id,
+      JSON.stringify({
+        public: {
+          code: code || "",
+          ...(method === "upi"
+            ? { upiRevision: upi.revision, payee: upi.payee }
+            : {}),
+        },
+      }),
+    );
+    if (method === "upi") db.exec("COMMIT");
+  } catch (e) {
+    if (db.isTransaction) db.exec("ROLLBACK");
+    throw e;
   }
-  sql("INSERT OR IGNORE INTO ops VALUES(?,?)").run(
-    row.id,
-    JSON.stringify({ public: { code: code || "" } }),
-  );
   if (row.status !== "Pending payment") {
     if (isNew) publish("manage");
     return res.json(receipt(row));
@@ -416,6 +453,13 @@ app.use("/api/manage", (req, res, next) => {
   if (!req.user?.manager) failure("Manager permission required.", 403);
   next();
 });
+app.post("/api/manage/proof", (req, res) => {
+  const payment = sql("SELECT proof FROM upi_payments WHERE id=?").get(
+    clean(req.body.id),
+  );
+  if (!payment) failure("Image unavailable.", 404);
+  res.set("Cache-Control", "no-store").json(payment.proof);
+});
 app.get("/api/manage/events", changes("manage"));
 app.get("/api/manage", (req, res) => {
   const orders = sql(
@@ -496,6 +540,23 @@ app.post("/api/manage/status", (req, res) => {
     const part = isPrivate ? "private" : "public";
     ops[part] = { ...ops[part], ...patch };
     ops.private = { ...ops.private, version: (current.version || 0) + 1 };
+    db.exec("BEGIN IMMEDIATE");
+    if (b.action === "verifyUPI") {
+      if (sql("SELECT id FROM upi_payments WHERE utr=?").get(b.utr))
+        failure("This reference was already used.");
+      if (
+        !sql("UPDATE upi_payments SET utr=? WHERE id=? AND utr IS NULL").run(
+          b.utr,
+          row.id,
+        ).changes
+      )
+        failure("Missing proof or payment already recorded.");
+      Object.assign(ops.private, {
+        utr: b.utr,
+        paidAt: patch.history.Confirmed,
+        verifiedBy: req.user.id,
+      });
+    }
     if (patch.status)
       sql("UPDATE orders SET status=? WHERE id=?").run(patch.status, row.id);
     delete ops.public?.status;
@@ -503,9 +564,11 @@ app.post("/api/manage/status", (req, res) => {
       row.id,
       JSON.stringify(ops),
     );
+    db.exec("COMMIT");
     publish("manage");
     res.json(patch);
   } catch (e) {
+    if (db.isTransaction) db.exec("ROLLBACK");
     failure(e.message);
   }
 });
