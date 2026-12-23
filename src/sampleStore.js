@@ -46,7 +46,7 @@ function makeOrder(i, now) {
     code,
     email,
     items,
-    bill: totals(items, code),
+    bill: totals(items, code, "cod"),
     shipping: {
       name,
       email,

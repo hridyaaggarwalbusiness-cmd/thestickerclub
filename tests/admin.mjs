@@ -97,6 +97,7 @@ try {
   await p.locator("input[type=file]").setInputFiles("public/stickers/koi.webp");
   await fill({
     name: "Night garden",
+    designNumber: "27",
     description: "Illustration for test",
     5: 60,
     7: 100,
@@ -121,6 +122,9 @@ try {
   await uploaded.locator('img[src^="data:image/webp"]').waitFor();
   assert.match(await uploaded.innerText(), /₹100/);
   console.log("New listing and artwork received on open mobile storefront");
+  await shop.getByLabel("Preview Night garden", { exact: true }).click();
+  await shop.locator("dialog").getByText("Design #27").waitFor();
+  await shop.keyboard.press("Escape");
   await route("coupons");
   await click("New coupon");
   await fill({ code: "NIGHT20", amount: 20, minimum: 50 });
@@ -137,7 +141,7 @@ try {
   await click("Shopping bag", shop);
   await shop.getByText("Proceed to Checkout").click();
   await fill(address, shop);
-  assert.match(await shop.locator(".bill").innerText(), /₹113/);
+  assert.match(await shop.locator(".bill").innerText(), /₹132/);
   await route("orders");
   await p.getByText("Live", { exact: true }).first().waitFor();
   await click("Place Order", shop);
@@ -149,6 +153,9 @@ try {
   console.log("Matching order and notification received on open dashboard");
   await p.locator("td button").first().click();
   await panel.getByText(/12[.]5 cm/).waitFor();
+  await panel.getByText(/Design #27/).waitFor();
+  await panel.getByText("COD convenience fee").waitFor();
+  await panel.locator(".line img").waitFor();
   assert.equal(await panel.getByText("Print receipt").count(), 0);
   await fill({ carrier: "Demo Courier", tracking: "TRACK700" });
   await click("Save tracking");
@@ -170,7 +177,7 @@ try {
   await click("Record cash collected");
   assert.equal(await panel.getByText("Record refund").count(), 0);
   assert.equal(await panel.getByText("Mark Returned").count(), 0);
-  await p.getByText(/Net collected · ₹113/).waitFor();
+  await p.getByText(/Net collected · ₹132/).waitFor();
   await click("Close");
   const tracking = (await request("track", { id, email: address.email }))[1];
   assert.equal(tracking.status, "Delivered");
@@ -180,7 +187,7 @@ try {
   await click("Export CSV");
   assert.match((await download).suggestedFilename(), /orders/);
   await route("reports");
-  await p.getByText("₹113", { exact: true }).first().waitFor();
+  await p.getByText("₹132", { exact: true }).first().waitFor();
   console.log(
     "Fulfilment, tracking, notes, payments, final sales, summary and export passed",
   );
@@ -237,7 +244,7 @@ try {
   await click("Remove size 3");
   await click("Remove size 1");
   await panel.getByLabel("Size 1 in cm").fill("8.5");
-  await fill({ 7: 250, name: "New name" });
+  await fill({ 7: 250, name: "New name", designNumber: "28" });
   await click("Save sticker");
   await listing.getByText("₹250", { exact: true }).waitFor();
   assert.equal(await listing.locator("option").count(), 1);
@@ -255,7 +262,11 @@ try {
     .getByText(/12[.]5 cm/)
     .waitFor();
 
-  await shop.getByText("₹113", { exact: true }).first().waitFor();
+  await shop
+    .locator(".order")
+    .getByText(/Design #27/)
+    .waitFor();
+  await shop.getByText("₹132", { exact: true }).first().waitFor();
   assert.equal(
     await shop.getByText("Night garden", { exact: true }).count(),
     1,

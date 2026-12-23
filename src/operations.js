@@ -119,6 +119,15 @@ export function changeConfig(b) {
   }
   if (type === "stickers") {
     const { id, name, description, prices, img, state } = v;
+    if (
+      v.designNumber !== undefined ||
+      (revision === 0 && img?.startsWith("art:"))
+    )
+      requireValue(
+        typeof v.designNumber === "string" &&
+          /^[1-9][0-9]{0,8}$/.test(v.designNumber),
+        "Enter a design number from 1 to 999999999.",
+      );
     const tagIds = v.tagIds || legacyTags(v.tags);
     const sizes = Object.keys(prices || {}).map(Number);
     requireValue(
@@ -153,6 +162,7 @@ export function changeConfig(b) {
       "stickers/" + id,
       {
         id,
+        ...(v.designNumber ? { designNumber: v.designNumber } : {}),
         name: name.trim(),
         description: description.trim(),
         tagIds,
@@ -266,5 +276,6 @@ export function summary(orders) {
       : 0,
     discount: sum(active, (o) => o.bill.discount),
     shipping: sum(active, (o) => o.bill.shipping),
+    codFees: sum(active, (o) => o.bill.codFee || 0),
   };
 }

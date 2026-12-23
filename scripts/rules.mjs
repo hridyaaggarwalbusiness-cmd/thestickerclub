@@ -87,6 +87,11 @@ const variant = shape({
     "newData.isNumber() && newData.val() >= 1 && newData.val() <= 50 && newData.val() % 1 == 0",
   ),
 });
+variant.designNumber = text(1, 9);
+variant[".validate"] +=
+  " && newData.child('designNumber').val() == " +
+  custom +
+  ".child('designNumber').val()";
 variant.name = text(1, 80);
 variant.img = text(1, 100);
 variant[".validate"] +=
@@ -154,6 +159,7 @@ receipt.terms = shape({
   kind: text(1, 10),
   minimum: valid("newData.isNumber()"),
 });
+receipt.terms.codFee = valid("newData.val() == 19");
 receipt.terms[".validate"] +=
   " && ((" +
   match(delivery, ["fee", "threshold"]) +
@@ -170,10 +176,9 @@ receipt.terms[".validate"] +=
   " || " +
   active +
   ")))";
-// Existing receipts keep their original terms. During deployment unmodified shops
-// can still accept older clients up to the first settings change.
+// Keep historical receipts intact. Only new COD orders require the fee.
 receipt[".validate"] +=
-  " && (data.exists() || newData.hasChild('terms') || (!root.child('shop').exists() && (newData.child('code').val() == '' || newData.child('code').val() == 'STICK15')))";
+  " && (data.exists() || (newData.hasChild('terms') && (newData.hasChild('upiRevision') ? !newData.child('terms/codFee').exists() : newData.child('terms/codFee').val() == 19)))";
 receipt.upiRevision = valid(
   "newData.isNumber() && newData.val() == root.child('shop/upi/revision').val() && root.child('shop/upi/enabled').val() == true",
 );
@@ -290,7 +295,20 @@ rules.shop = {
   ".read": true,
   delivery: revision,
   categories: revision,
-  stickers: { $id: revision },
+  // Commit each number reservation together with its sticker, even on renumbering.
+  stickers: {
+    $id: {
+      ...revision,
+      ".validate":
+        revision[".validate"] +
+        " && (newData.hasChild('designNumber') ? (newData.child('designNumber').isString() && newData.child('designNumber').val().matches(/^[1-9][0-9]{0,8}$/) && newData.parent().parent().child('designs').child('d'+newData.child('designNumber').val()).val()==$id) : (!newData.child('img').val().beginsWith('art:') || data.exists()))",
+    },
+  },
+  designs: {
+    $number: {
+      ".write": `(${manager}) && (newData.exists() ? ((!data.exists() || data.val()==newData.val()) && newData.isString() && $number == 'd'+newData.parent().parent().child('stickers').child(newData.val()).child('designNumber').val()) : (data.exists() && (!newData.parent().parent().child('stickers').child(data.val()).hasChild('designNumber') || $number != 'd'+newData.parent().parent().child('stickers').child(data.val()).child('designNumber').val())))`,
+    },
+  },
   discounts: { $id: revision },
 };
 rules.art = {

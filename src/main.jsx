@@ -53,6 +53,7 @@ import {
   categoryIcon,
   categoryList,
   price,
+  COD_FEE,
   totals,
 } from "./catalog";
 import PaymentImage from "./PaymentImage";
@@ -521,7 +522,14 @@ function Home() {
         .trim()
         .split(/\s+/)
         .every((token) =>
-          (p.name + " sticker " + p.tags.join(" ") + " " + p.description)
+          (
+            p.name +
+            " sticker " +
+            p.tags.join(" ") +
+            " " +
+            p.description +
+            (p.designNumber ? " design #" + p.designNumber : "")
+          )
             .toLowerCase()
             .includes(token),
         ) &&
@@ -808,6 +816,9 @@ function Details({ p, popup = false, startSize }) {
               <span className="badge">Premium Collection</span>
             )}
             {popup ? <h2>{p.name}</h2> : <h1>{p.name} Sticker</h1>}
+            {p.designNumber && (
+              <small className="designNo">Design #{p.designNumber}</small>
+            )}
             <h3>{money(price(p.id, size))}</h3>
             <p>{p.description}</p>
             <div className="features">
@@ -892,7 +903,8 @@ function Lines({ items, edit = false }) {
   }
   return items.map((item, i) => {
     const { id, size, qty, unit } = item;
-    const p = unit ? originalItem(item) : find(id);
+    const p = unit != null ? originalItem(item) : find(id);
+    const designNumber = unit != null ? item.designNumber : p.designNumber;
     return (
       <div className="line" key={id + ":" + size}>
         <a href={find(id) ? product(id) : undefined}>
@@ -903,6 +915,7 @@ function Lines({ items, edit = false }) {
             <b>{p.name}</b>
           </a>
           <small>
+            {designNumber && <>Design #{designNumber} · </>}
             {size} cm{!edit && " × " + qty}
           </small>
           {edit && <Qty qty={qty} set={(q) => update(i, q)} />}
@@ -921,7 +934,7 @@ function Lines({ items, edit = false }) {
     );
   });
 }
-function Amounts({ bill: { subtotal, discount, total, shipping } }) {
+function Amounts({ bill: { subtotal, discount, total, shipping, codFee } }) {
   return (
     <div className="bill">
       <p>
@@ -935,6 +948,11 @@ function Amounts({ bill: { subtotal, discount, total, shipping } }) {
       <p>
         Shipping<span>{shipping ? money(shipping) : "Free"}</span>
       </p>
+      {!!codFee && (
+        <p>
+          COD convenience fee<span>{money(codFee)}</span>
+        </p>
+      )}
       <p>
         Total<span>{money(total)}</span>
       </p>
@@ -942,7 +960,7 @@ function Amounts({ bill: { subtotal, discount, total, shipping } }) {
   );
 }
 function Cart() {
-  const { cart, code, savedCode } = useStore();
+  const { cart, code } = useStore();
   if (!cart.length)
     return (
       <Empty
@@ -967,12 +985,13 @@ function Cart() {
         max={settings.threshold || 1}
         value={bill.shipping ? bill.subtotal : settings.threshold || 1}
       />
-      {savedCode && !code && (
-        <small>Coupon not applied. Check its minimum or expiry.</small>
-      )}
       <Lines items={cart} edit />
       <div className="cartEnd">
+        <CouponInput />
         <Amounts bill={bill} />
+        <small className="cartFee">
+          Cash on delivery adds {money(COD_FEE)} at checkout.
+        </small>
         <a className="btn gold full" href="#/checkout">
           Proceed to Checkout <ArrowRight />
         </a>
@@ -1031,19 +1050,83 @@ function Field({ field: [name, label, type, autocomplete], value }) {
   );
 }
 const dataOf = (e) => Object.fromEntries(new FormData(e.currentTarget));
-function Checkout() {
-  const { cart, user, code, savedCode, setCode, online, complete } = useStore(),
-    [payment, choose] = useState("cod"),
-    [proof, attach] = useState(""),
-    [quote, lock] = useState(null),
-    [promo, setPromo] = useState(code),
-    [msg, message] = useState(""),
-    [busy, setBusy] = useState(false),
-    [error, err] = useState("");
+function CouponInput({ manual = false, busy = false }) {
+  const { cart, code, savedCode, setCode } = useStore();
+  const [promo, setPromo] = useState(savedCode),
+    [msg, message] = useState("");
   useEffect(() => {
     setPromo(savedCode);
     message("");
   }, [code, savedCode]);
+  function apply() {
+    try {
+      const c = promo.trim().toUpperCase();
+      if (!c) throw Error("Enter a promo code.");
+      totals(cart, c);
+      setCode(c);
+      message("");
+    } catch (e) {
+      message(e.message);
+    }
+  }
+  return (
+    <>
+      <div className="row promoInput">
+        <input
+          aria-label="Promo code"
+          placeholder="Promo code"
+          value={promo}
+          disabled={!!code || manual || busy}
+          onChange={(e) => {
+            message("");
+            setPromo(e.target.value);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              apply();
+            }
+          }}
+        />
+        <button
+          className="btn dark"
+          type="button"
+          disabled={manual || busy}
+          onClick={() => (code ? (setCode(""), setPromo("")) : apply())}
+        >
+          {code ? "Remove" : "Apply"}
+        </button>
+      </div>
+      {manual && (
+        <small>To edit a coupon, switch payment methods before paying.</small>
+      )}
+      {savedCode && !code && (
+        <small>
+          Coupon {savedCode} is not applied. Check the minimum or expiry.{" "}
+          <button
+            type="button"
+            disabled={manual || busy}
+            onClick={() => setCode("")}
+          >
+            Remove
+          </button>
+        </small>
+      )}
+      {msg && (
+        <p role="alert" className="error">
+          {msg}
+        </p>
+      )}
+    </>
+  );
+}
+function Checkout() {
+  const { cart, user, code, online, complete } = useStore(),
+    [payment, choose] = useState("cod"),
+    [proof, attach] = useState(""),
+    [quote, lock] = useState(null),
+    [busy, setBusy] = useState(false),
+    [error, err] = useState("");
   const [key] = useState(
     () =>
       crypto.randomUUID?.() ||
@@ -1058,7 +1141,7 @@ function Checkout() {
         text="Add a sticker to start checkout."
       />
     );
-  const bill = totals(cart, code);
+  const bill = totals(cart, code, payment);
   const manual = payment === "upi";
   const changed =
     manual &&
@@ -1081,7 +1164,7 @@ function Checkout() {
       method === "upi"
         ? {
             revision: upi.revision,
-            total: bill.total,
+            total: totals(cart, code, method).total,
             cart: JSON.stringify(cart),
           }
         : null,
@@ -1120,16 +1203,6 @@ function Checkout() {
       setBusy(false);
     }
   }
-  function apply() {
-    try {
-      const c = promo.trim().toUpperCase();
-      totals(cart, c);
-      setCode(c);
-      message("");
-    } catch (e) {
-      message(e.message);
-    }
-  }
   return (
     <div className="wrap page">
       <div className="pageHead">
@@ -1161,9 +1234,16 @@ function Checkout() {
               value="cod"
               name="method"
             />
-            Cash on delivery <Truck />
+            <span>
+              Cash on delivery
+              <small>
+                A {money(COD_FEE)} convenience fee applies when you pay on
+                delivery.
+              </small>
+            </span>{" "}
+            <Truck />
           </label>
-          {((upi.enabled && bill.total > 0) || manual) && (
+          {((upi.enabled && bill.total > (bill.codFee || 0)) || manual) && (
             <>
               <label className="payment">
                 <input
@@ -1249,43 +1329,7 @@ function Checkout() {
         <div className="box">
           <h3>Order summary ({sumQty(cart)})</h3>
           <Lines items={cart} />
-          <div className="row promoInput">
-            <input
-              aria-label="Promo code"
-              placeholder="Promo code"
-              value={promo}
-              disabled={!!code || manual || busy}
-              onChange={(e) => setPromo(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  apply();
-                }
-              }}
-            />
-            <button
-              className="btn dark"
-              type="button"
-              disabled={manual || busy}
-              onClick={() => (code ? (setCode(""), setPromo("")) : apply())}
-            >
-              {code ? "Remove" : "Apply"}
-            </button>
-          </div>
-          {manual && (
-            <small>
-              To edit a coupon, switch payment methods before paying.
-            </small>
-          )}
-          {savedCode && !code && (
-            <small>
-              Coupon {savedCode} is not applied. Check the minimum or expiry.{" "}
-              <button type="button" onClick={() => setCode("")}>
-                Remove
-              </button>
-            </small>
-          )}
-          {msg && <p className="error">{msg}</p>}
+          <CouponInput manual={manual} busy={busy} />
           <Amounts bill={bill} />
           {error && <p className="error">{error}</p>}
           {manual && !proof && !changed && (

@@ -30,6 +30,20 @@ try {
       .first()
       .click();
     await button("Shopping bag").click();
+    const promo = page.getByLabel("Promo code");
+    await promo.waitFor();
+    assert.ok(await promo.isVisible());
+    assert.ok(await button("Apply").isVisible());
+    await page.getByText(/Cash on delivery adds ₹19/).waitFor();
+    assert.doesNotMatch(
+      await page.locator(".bill").innerText(),
+      /COD convenience fee/,
+    );
+    assert.ok(
+      await page
+        .locator(".promoInput")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    );
     await page.getByText("Proceed to Checkout").click();
     await page.getByText("Sign in to check out").waitFor();
     await page.reload();

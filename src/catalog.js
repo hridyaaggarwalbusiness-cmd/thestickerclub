@@ -286,11 +286,13 @@ export function available(code, now = Date.now()) {
   const c = coupons[code];
   return c?.enabled && (!c.expires || c.expires > now) ? c : null;
 }
-export function terms(code = "") {
+export const COD_FEE = 19;
+export function terms(code = "", method = "") {
   const c = available(code);
   if (code && !c) throw Error("This coupon is invalid or expired.");
   return {
     fee: settings.fee,
+    ...(method === "cod" ? { codFee: COD_FEE } : {}),
     threshold: settings.threshold,
     kind: c?.kind || "percent",
     amount: c?.amount || 0,
@@ -312,10 +314,11 @@ export function calculate(subtotal, t) {
     subtotal,
     shipping,
     discount,
-    total: subtotal + shipping - discount,
+    ...(t.codFee ? { codFee: t.codFee } : {}),
+    total: subtotal + shipping - discount + (t.codFee || 0),
   };
 }
-export function totals(items, code = "") {
+export function totals(items, code = "", method = "") {
   if (
     !Array.isArray(items) ||
     !items.length ||
@@ -333,7 +336,7 @@ export function totals(items, code = "") {
   )
     throw Error("Check your cart quantities and sizes.");
   const subtotal = items.reduce((s, i) => s + price(i.id, i.size) * i.qty, 0);
-  const t = terms(code);
+  const t = terms(code, method);
   if (subtotal < t.minimum)
     throw Error("This coupon requires a subtotal of ₹" + t.minimum + ".");
   return calculate(subtotal, t);
@@ -345,6 +348,7 @@ export function orderLine({ id, size, qty }) {
     size,
     qty,
     unit: price(id, size),
+    ...(p.designNumber ? { designNumber: p.designNumber } : {}),
     ...(p.revision ? { name: p.name, img: p.img } : {}),
   };
 }

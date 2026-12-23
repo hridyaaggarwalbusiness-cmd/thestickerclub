@@ -144,6 +144,7 @@ function exportOrders(rows) {
       "Coupon",
       "Discount",
       "Shipping",
+      "COD convenience fee",
       "Total",
       "Method",
       "UPI reference",
@@ -163,12 +164,21 @@ function exportOrders(rows) {
       o.shipping.state,
       o.status,
       o.items
-        .map((i) => originalItem(i).name + " " + i.size + " cm × " + i.qty)
+        .map(
+          (i) =>
+            (i.designNumber ? "Design #" + i.designNumber + " · " : "") +
+            originalItem(i).name +
+            " " +
+            i.size +
+            " cm × " +
+            i.qty,
+        )
         .join(", "),
       o.bill.subtotal,
       o.code,
       o.bill.discount,
       o.bill.shipping,
+      o.bill.codFee || 0,
       o.bill.total,
       o.method,
       o.utr,
@@ -683,7 +693,8 @@ function Workspace({
                     ...catalog
                       .filter(
                         (p) =>
-                          p.state !== "Deleted" && match(query, p.name, p.id),
+                          p.state !== "Deleted" &&
+                          match(query, p.name, p.id, p.designNumber),
                       )
                       .slice(0, 4)
                       .map((p) => ({
@@ -1402,6 +1413,7 @@ function Dashboard({ reports }) {
                 ["Average order", cash(a.average)],
                 ["Discounts", cash(a.discount)],
                 ["Shipping charged", cash(a.shipping)],
+                ["COD convenience fees", cash(a.codFees)],
                 ...(a.refunds
                   ? [["Historical adjustments", cash(a.refunds)]]
                   : []),
@@ -1680,7 +1692,7 @@ function Orders() {
         o.tracking,
         o.utr,
         o.code,
-        o.items.map((i) => originalItem(i).name),
+        o.items.map((i) => [originalItem(i).name, i.designNumber]),
       ) &&
       (pay === "All payments" ||
         (pay === "UPI"
@@ -2078,6 +2090,7 @@ function OrderPanel({ o }) {
             <span>
               {originalItem(i).name}
               <small>
+                {i.designNumber && <strong>Design #{i.designNumber} · </strong>}
                 {i.size} cm · {cash(i.unit)} × {i.qty}
               </small>
             </span>
@@ -2093,6 +2106,12 @@ function OrderPanel({ o }) {
             <dt>Shipping</dt>
             <dd>{cash(o.bill.shipping)}</dd>
           </div>
+          {!!o.bill.codFee && (
+            <div>
+              <dt>COD convenience fee</dt>
+              <dd>{cash(o.bill.codFee)}</dd>
+            </div>
+          )}
           {!!o.bill.discount && (
             <div>
               <dt>Discount · {o.code}</dt>
@@ -2294,7 +2313,7 @@ function Stickers() {
     (p) =>
       (status === "Catalog" ? p.state !== "Deleted" : p.state === status) &&
       (!category || p.tags.includes(category)) &&
-      match(q, p.name, p.tags, p.id),
+      match(q, p.name, p.tags, p.id, p.designNumber),
   );
   return (
     <>
@@ -2345,6 +2364,9 @@ function Stickers() {
               <Pencil />
             </span>
             <small>
+              {p.designNumber
+                ? "Design #" + p.designNumber + " · "
+                : "Unnumbered · "}
               {p.sizes.length === 1
                 ? p.sizes[0] + " cm"
                 : p.sizes.length + " sizes"}{" "}
@@ -2493,6 +2515,16 @@ function StickerEditor({ p }) {
   function submit(e) {
     e.preventDefault();
     const data = info(e);
+    if (
+      catalog.some(
+        (s) => s.id !== p?.id && s.designNumber === data.designNumber,
+      )
+    )
+      return err(
+        "Design #" +
+          data.designNumber +
+          " is already in use. Choose a different number.",
+      );
     if (!art && !p) return err("Choose your sticker artwork.");
     if (!tags.length) return err("Select a category or collection.");
     if (new Set(rows.map((r) => Number(r.size))).size !== rows.length)
@@ -2550,6 +2582,16 @@ function StickerEditor({ p }) {
             }}
           />
         </label>
+        <Field
+          title="Design number"
+          name="designNumber"
+          type="text"
+          inputMode="numeric"
+          pattern="[1-9][0-9]{0,8}"
+          maxLength={9}
+          placeholder="e.g. 27"
+          defaultValue={p?.designNumber || ""}
+        />
         <Field
           title="Sticker name"
           name="name"

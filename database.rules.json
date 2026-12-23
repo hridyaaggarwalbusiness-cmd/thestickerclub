@@ -22,14 +22,14 @@
           ".validate": "newData.val() == auth.uid"
         },
         "receipt": {
-          ".validate": "newData.hasChildren(['id','items','code','created','status']) && (data.exists() || newData.hasChild('terms') || (!root.child('shop').exists() && (newData.child('code').val() == '' || newData.child('code').val() == 'STICK15'))) && (data.exists() || (newData.hasChild('upiRevision') == newData.hasChild('payee') && newData.hasChild('upiRevision') == newData.parent().parent().parent().child('proofs').child($key).exists()))",
+          ".validate": "newData.hasChildren(['id','items','code','created','status']) && (data.exists() || (newData.hasChild('terms') && (newData.hasChild('upiRevision') ? !newData.child('terms/codFee').exists() : newData.child('terms/codFee').val() == 19))) && (data.exists() || (newData.hasChild('upiRevision') == newData.hasChild('payee') && newData.hasChild('upiRevision') == newData.parent().parent().parent().child('proofs').child($key).exists()))",
           "id": {
             ".validate": "newData.isString() && newData.val().matches(/^ST-[A-F0-9]{32}$/)"
           },
           "items": {
             ".validate": "newData.hasChildren()",
             "$variant": {
-              ".validate": "newData.hasChildren(['id','size','unit','qty']) && ((root.child('shop/stickers').child(newData.child('id').val()).child('state').val() == 'Live' && newData.child('name').val() == root.child('shop/stickers').child(newData.child('id').val()).child('name').val() && newData.child('img').val() == root.child('shop/stickers').child(newData.child('id').val()).child('img').val() && ((newData.child('size').val() == root.child('shop/stickers').child(newData.child('id').val()).child('variants').child($variant).child('size').val() && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('variants').child($variant).child('unit').val()) || (!root.child('shop/stickers').child(newData.child('id').val()).child('variants').exists() && ((newData.child('size').val() == 5 && $variant == newData.child('id').val() + '-5' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/5').val()) || (newData.child('size').val() == 7 && $variant == newData.child('id').val() + '-7' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/7').val()) || (newData.child('size').val() == 10 && $variant == newData.child('id').val() + '-10' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/10').val()))))) || (!root.child('shop/stickers').child(newData.child('id').val()).exists() && !newData.hasChild('img') && !newData.hasChild('name') && newData.child('id').val() == root.child('variants').child($variant).child('id').val() && newData.child('size').val() == root.child('variants').child($variant).child('size').val() && newData.child('unit').val() == root.child('variants').child($variant).child('unit').val()))",
+              ".validate": "newData.hasChildren(['id','size','unit','qty']) && newData.child('designNumber').val() == root.child('shop/stickers').child(newData.child('id').val()).child('designNumber').val() && ((root.child('shop/stickers').child(newData.child('id').val()).child('state').val() == 'Live' && newData.child('name').val() == root.child('shop/stickers').child(newData.child('id').val()).child('name').val() && newData.child('img').val() == root.child('shop/stickers').child(newData.child('id').val()).child('img').val() && ((newData.child('size').val() == root.child('shop/stickers').child(newData.child('id').val()).child('variants').child($variant).child('size').val() && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('variants').child($variant).child('unit').val()) || (!root.child('shop/stickers').child(newData.child('id').val()).child('variants').exists() && ((newData.child('size').val() == 5 && $variant == newData.child('id').val() + '-5' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/5').val()) || (newData.child('size').val() == 7 && $variant == newData.child('id').val() + '-7' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/7').val()) || (newData.child('size').val() == 10 && $variant == newData.child('id').val() + '-10' && newData.child('unit').val() == root.child('shop/stickers').child(newData.child('id').val()).child('prices/10').val()))))) || (!root.child('shop/stickers').child(newData.child('id').val()).exists() && !newData.hasChild('img') && !newData.hasChild('name') && newData.child('id').val() == root.child('variants').child($variant).child('id').val() && newData.child('size').val() == root.child('variants').child($variant).child('size').val() && newData.child('unit').val() == root.child('variants').child($variant).child('unit').val()))",
               "id": {
                 ".validate": "newData.isString() && newData.val().matches(/^[a-z][a-z0-9_-]{1,48}$/)"
               },
@@ -44,6 +44,9 @@
               },
               "$other": {
                 ".validate": false
+              },
+              "designNumber": {
+                ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 9"
               },
               "name": {
                 ".validate": "newData.isString() && newData.val().length >= 1 && newData.val().length <= 80"
@@ -85,6 +88,9 @@
             },
             "$other": {
               ".validate": false
+            },
+            "codFee": {
+              ".validate": "newData.val() == 19"
             }
           },
           "upiRevision": {
@@ -221,7 +227,12 @@
       "stickers": {
         "$id": {
           ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
-          ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)"
+          ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1) && (newData.hasChild('designNumber') ? (newData.child('designNumber').isString() && newData.child('designNumber').val().matches(/^[1-9][0-9]{0,8}$/) && newData.parent().parent().child('designs').child('d'+newData.child('designNumber').val()).val()==$id) : (!newData.child('img').val().beginsWith('art:') || data.exists()))"
+        }
+      },
+      "designs": {
+        "$number": {
+          ".write": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && (newData.exists() ? ((!data.exists() || data.val()==newData.val()) && newData.isString() && $number == 'd'+newData.parent().parent().child('stickers').child(newData.val()).child('designNumber').val()) : (data.exists() && (!newData.parent().parent().child('stickers').child(data.val()).hasChild('designNumber') || $number != 'd'+newData.parent().parent().child('stickers').child(data.val()).child('designNumber').val())))"
         }
       },
       "discounts": {

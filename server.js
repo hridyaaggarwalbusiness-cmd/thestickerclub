@@ -281,7 +281,7 @@ app.post("/api/orders", limit(40), async (req, res) => {
   let bill;
   try {
     configure(config());
-    bill = totals(items, code);
+    bill = totals(items, code, method);
     if (
       method === "upi" &&
       (!req.user ||
@@ -532,6 +532,13 @@ app.post("/api/manage/config", (req, res) => {
     );
     if ((existing.revision || 0) !== value.revision - 1)
       failure("This item changed. Refresh before saving.");
+    if (
+      value.designNumber &&
+      Object.values(config().stickers || {}).some(
+        (p) => p.id !== value.id && p.designNumber === value.designNumber,
+      )
+    )
+      failure("Design number already in use.");
     if (req.body.art) {
       if (
         !/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(req.body.art) ||

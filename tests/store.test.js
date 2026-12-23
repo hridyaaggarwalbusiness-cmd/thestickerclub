@@ -18,6 +18,9 @@ test("Catalog artwork, pricing and shipping", () => {
     total: 319,
   });
   assert.equal(totals([{ ...item, qty: 4 }]).shipping, 0);
+  assert.equal(totals([item], "STICK15", "cod").total, 338);
+  assert.equal(totals([item], "STICK15", "upi").total, 319);
+  assert.equal(totals([{ ...item, qty: 4 }], "", "cod").total, 655);
   for (const data of [
     [item, item],
     [],
@@ -84,7 +87,8 @@ test(
     await send("orders", { ...body, items: [] }, 400);
     const { id, bill } = await send("orders", body);
     assert.equal((await send("orders", body)).id, id);
-    assert.equal(bill.total, 138);
+    assert.equal(bill.total, 157);
+    assert.equal(bill.codFee, 19);
     assert.equal((await send("orders")).length, 1);
     const track = { id, email: address.email };
     await send("track", { id, email: "visitor@example.com" }, 404);

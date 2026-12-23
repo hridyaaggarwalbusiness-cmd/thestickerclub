@@ -771,7 +771,30 @@ dialog::backdrop {
   border-color: #cf9734;
   background: #fff3db;
 }
+.payment small,
+.cartFee {
+  display: block;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #675132;
+  margin-top: 4px;
+}
+.cartFee {
+  margin: 0 0 14px;
+}
+.designNo {
+  font-weight: 600;
+  color: #675132;
+}
+.promoInput input {
+  min-width: 0;
+  flex: 1;
+}
+.cartEnd .promoInput {
+  margin: 0 0 14px;
+}
 .payment svg {
+  flex-shrink: 0;
   margin-left: auto;
 }
 .promoInput {

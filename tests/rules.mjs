@@ -90,7 +90,7 @@ try {
     receipt: {
       id: "ST-" + "A".repeat(32),
       status: "Confirmed",
-      terms: terms(code),
+      terms: terms(code, "cod"),
       code,
       created: serverTimestamp(),
       items: { "cat-7": orderLine(line) },
@@ -109,6 +109,11 @@ try {
     forged.receipt[field] = serverTimestamp();
     await deny(set(ref(user, path), forged));
   }
+  const noFee = order();
+  delete noFee.receipt.terms.codFee;
+  await deny(set(ref(user, path), noFee));
+  noFee.receipt.terms.codFee = 1;
+  await deny(set(ref(user, path), noFee));
   await set(ref(user, path), order());
   const pending = session("invited", false),
     wrong = session("invited", true, "wrong@example.com"),
@@ -163,7 +168,7 @@ try {
   await set(ref(user, next), correct);
   assert.equal(
     calculate(125, correct.receipt.terms).total,
-    totals([line], "SAVE").total,
+    totals([line], "SAVE", "cod").total,
   );
   const at = (db, k = next) => ref(db, k + "/receipt");
   const request = { cancelRequested: serverTimestamp() };
@@ -222,6 +227,8 @@ try {
     payee: setup.payee,
   });
   const submission = { [upath]: manual, [imagePath]: proof };
+  await deny(update(ref(user), submission));
+  delete manual.receipt.terms.codFee;
   await deny(set(ref(user, upath), manual));
   await deny(set(ref(user, imagePath), proof));
   await deny(update(ref(user), { ...submission, [imagePath]: "invalid" }));
@@ -340,9 +347,20 @@ try {
   const [, resized] = changeConfig({
     type: "stickers",
     revision: 1,
-    value: { ...changes.stickers, prices: { 12.5: 160 } },
+    value: { ...changes.stickers, designNumber: "27", prices: { 12.5: 160 } },
   });
-  await set(ref(admin, "shop/stickers/cat"), resized);
+  await deny(set(ref(admin, "shop/stickers/cat"), resized));
+  await update(ref(admin, "shop"), {
+    "stickers/cat": resized,
+    "designs/d27": "cat",
+  });
+  await deny(
+    update(ref(admin, "shop"), {
+      "stickers/other": { ...resized, id: "other", revision: 1 },
+      "designs/d27": "other",
+    }),
+  );
+  await deny(set(ref(admin, "shop/designs/d27"), null));
   const third = "orders/" + "c".repeat(64);
   await deny(set(ref(user, third), order("SAVE")));
   configure((await get(ref(user, "shop"))).val());
@@ -351,6 +369,11 @@ try {
   fractional.receipt.items = { "cat-12_5": { ...selected, unit: 1 } };
   await deny(set(ref(user, third), fractional));
   fractional.receipt.items = { "cat-12_5": { ...selected, size: 7 } };
+  await deny(set(ref(user, third), fractional));
+  assert.equal(selected.designNumber, "27");
+  fractional.receipt.items = {
+    "cat-12_5": { ...selected, designNumber: "28" },
+  };
   await deny(set(ref(user, third), fractional));
   fractional.receipt.items = { "cat-12_5": selected };
   await set(ref(user, third), fractional);
@@ -365,8 +388,22 @@ try {
     "Space Travel",
   );
   // Existing sticker overrides keep their legacy prices until the next edit.
-  const legacy = { ...changes.stickers, revision: 3 };
-  await set(ref(admin, "shop/stickers/cat"), legacy);
+  await update(ref(admin, "shop"), {
+    "stickers/cat": { ...resized, revision: 3, designNumber: "28" },
+    "designs/d27": null,
+    "designs/d28": "cat",
+  });
+  assert.equal(
+    (
+      await get(ref(admin, third + "/receipt/items/cat-12_5/designNumber"))
+    ).val(),
+    "27",
+  );
+  const legacy = { ...changes.stickers, revision: 4 };
+  await update(ref(admin, "shop"), {
+    "stickers/cat": legacy,
+    "designs/d28": null,
+  });
   configure((await get(ref(user, "shop"))).val());
   await set(ref(user, "orders/" + "d".repeat(64)), order("SAVE"));
   await set(ref(admin, "art/test"), "data:image/webp;base64,AA");

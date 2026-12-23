@@ -368,7 +368,7 @@ async function execute(endpoint, b) {
       throw Error(
         "Check the payment screenshot and QR settings. If you already paid, contact support before retrying.",
       );
-    if (totals(items, code).total !== b.expected)
+    if (totals(items, code, method).total !== b.expected)
       throw Error("Prices changed. Review your order.");
     const shipping = Object.fromEntries(
       Object.entries(address).map(([k, v]) => [k, v.trim()]),
@@ -380,7 +380,7 @@ async function execute(endpoint, b) {
       id,
       created: serverTimestamp(),
       code,
-      terms: terms(code),
+      terms: terms(code, method),
       ...(method === "upi"
         ? {
             status: "Payment review",
@@ -467,6 +467,15 @@ async function execute(endpoint, b) {
   if (endpoint === "manage/config") {
     const [path, value] = changeConfig(b);
     const patch = { ["shop/" + path]: value };
+    if (b.type === "stickers") {
+      const oldNumber = (
+        await get(ref(db, "shop/" + path + "/designNumber"))
+      ).val();
+      if (oldNumber && oldNumber !== value.designNumber)
+        patch["shop/designs/d" + oldNumber] = null;
+      if (value.designNumber)
+        patch["shop/designs/d" + value.designNumber] = value.id;
+    }
     if (b.art && value.img?.startsWith("art:"))
       patch["art/" + value.img.slice(4)] = b.art;
     await update(ref(db), patch);
