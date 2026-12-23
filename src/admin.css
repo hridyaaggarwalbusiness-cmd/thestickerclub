@@ -1526,3 +1526,255 @@ button.proofViewer.zoomed {
     padding: 16px;
   }
 }
+
+.financeBar,
+.cashOutcome {
+  background:
+    radial-gradient(ellipse at right top, #423524, transparent 74%), #191816;
+  color: #fffbf5;
+  border: 0;
+  border-radius: 16px;
+}
+.financeBar {
+  width: 100%;
+  margin: 0 0 20px;
+  padding: 18px 22px;
+  justify-content: space-between;
+  gap: 15px;
+  flex-wrap: wrap;
+  text-align: left;
+}
+.financeBar:hover {
+  background: #312a21;
+}
+.financeBar span {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  color: #e0d6c6;
+  font-weight: 500;
+}
+.financeBar b,
+.financeBar svg,
+.cashOutcome > span {
+  color: #ffd08a;
+}
+.expenseDates {
+  margin: 0 0 18px;
+}
+.expenseDates button {
+  margin-left: auto;
+}
+.financeOverview {
+  display: grid;
+  grid-template-columns: minmax(0, 4fr) minmax(0, 5fr);
+  gap: 18px;
+  margin-bottom: 20px;
+}
+.cashOutcome {
+  padding: 26px;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.cashOutcome > span,
+.cashOutcome > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 620;
+}
+.cashOutcome strong {
+  font-size: clamp(30px, 3.2vw, 52px);
+  font-weight: 580;
+  letter-spacing: -0.05em;
+  margin: 12px 0 24px;
+  overflow-wrap: anywhere;
+}
+.cashOutcome > div {
+  justify-content: space-between;
+  border-top: 1px solid #ffffff29;
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.cashOutcome small {
+  margin-top: auto;
+  padding-top: 8px;
+  color: #d6cbbb;
+  line-height: 1.5;
+}
+.spending .bar,
+.ledger .bar {
+  margin-bottom: 18px;
+  flex-wrap: wrap;
+}
+.spending button {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  text-align: left;
+  background: none;
+  width: 100%;
+  padding: 10px 0;
+  border: 0;
+  font-weight: 500;
+}
+.spending button:hover,
+.spending button[aria-pressed="true"] {
+  color: #905510;
+}
+.spending button > i {
+  display: block;
+  grid-column: 1/-1;
+  height: 7px;
+  background: #f1eee7;
+  border-radius: 10px;
+}
+.spending i i {
+  display: block;
+  height: 100%;
+  background: #e9a43b;
+  border-radius: inherit;
+}
+.spending button:nth-of-type(even) i i {
+  background: #82745e;
+}
+.ledger > .tools {
+  margin-bottom: 12px;
+}
+.ledger > small {
+  margin-bottom: 14px;
+}
+.expenseRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) 1fr 120px minmax(90px, auto) 18px;
+  text-align: left;
+  gap: 14px;
+  border: 0;
+  border-radius: 0;
+  border-top: 1px solid var(--line);
+  padding: 17px 5px;
+  overflow-wrap: anywhere;
+  font-weight: 480;
+}
+.expenseRow b {
+  font-size: 15px;
+}
+.expenseRow > b {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.expenseRow small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-top: 4px;
+}
+.expenseRow svg,
+.expenseRow time {
+  color: var(--muted);
+}
+.expenseForm fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.expenseForm .two .field {
+  margin: 0;
+}
+.expenseForm textarea {
+  resize: vertical;
+}
+.changeLog {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+}
+.changeLog summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+@media (max-width: 980px) {
+  .financeOverview {
+    grid-template-columns: 1fr;
+  }
+  .financeBar {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    position: relative;
+    padding-right: 32px;
+  }
+  .financeBar > svg {
+    position: absolute;
+    right: 10px;
+  }
+}
+@media (max-width: 740px) {
+  .expenseRow {
+    grid-template-columns: 1fr auto;
+    gap: 5px;
+  }
+  .expenseRow > b {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .expenseRow > svg {
+    display: none;
+  }
+  .expenseRow > time {
+    text-align: right;
+  }
+  .expenseRow > time,
+  .expenseRow span:nth-child(2) {
+    font-size: 12px;
+  }
+  .ledger select,
+  .expenseDates select,
+  .ledger .find {
+    min-width: 0;
+    max-width: 100%;
+    flex: 1 1 auto;
+  }
+  .ledger .find {
+    flex-basis: 100%;
+  }
+  .financeBar {
+    padding: 16px 26px 16px 14px;
+    gap: 12px;
+  }
+  .financeBar span {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .financeBar b {
+    width: 100%;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .expenseDates button {
+    margin: 0;
+  }
+  .expenseDates small {
+    width: 100%;
+    order: 3;
+  }
+  .cashOutcome {
+    padding: 20px;
+  }
+  .expenseDates label {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+@media (max-width: 480px) {
+  .expenseForm .two {
+    grid-template-columns: 1fr;
+  }
+  .expenseRow > b {
+    max-width: 112px;
+  }
+}

@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import { createRoot } from "react-dom/client";
 import {
+  ReceiptText,
   LayoutDashboard,
   Package,
   Sticker,
@@ -79,6 +80,15 @@ import {
   transitions,
 } from "./operations";
 import PaymentImage from "./PaymentImage";
+import {
+  categories as expenseCategories,
+  expenseInput,
+  expenseList,
+  period,
+  cashReport,
+  inRange,
+  today,
+} from "./expenses";
 import "./admin.css";
 const storeURL = hosted ? "https://stickkerclub.web.app/" : "/";
 const cash = (n) => "₹" + Number(n).toLocaleString("en-IN");
@@ -138,7 +148,7 @@ function exportOrders(rows) {
       "Method",
       "UPI reference",
       "Collected",
-      "Refunded",
+      "Historical adjustment",
       "Net receipts",
       "Courier",
       "Tracking",
@@ -180,6 +190,7 @@ const pages = {
   Coupons: TicketPercent,
   Shipping: Truck,
   Payments: Wallet,
+  Expenses: ReceiptText,
   Reports: ChartNoAxesCombined,
   Inbox: Mail,
 };
@@ -247,8 +258,9 @@ function Field({ title, ...props }) {
     </label>
   );
 }
-function Modal({ title, children }) {
-  const { close, sandbox } = useAdmin(),
+function Modal({ title, children, onClose }) {
+  const { close: closeModal, sandbox } = useAdmin(),
+    close = onClose || closeModal,
     ref = useRef();
   useEffect(() => {
     const el = ref.current;
@@ -567,6 +579,7 @@ function Workspace({
     <C.Provider
       value={{
         sandbox,
+        expenses: expenseList(data?.expenses),
         orders,
         messages,
         open,
@@ -592,7 +605,7 @@ function Workspace({
           <nav>
             {Object.entries(pages).map(([name, I], i) => (
               <React.Fragment key={name}>
-                {[0, 4, 8].includes(i) && (
+                {[0, 4, 9].includes(i) && (
                   <small>
                     {i === 0 ? "Workspace" : i === 4 ? "Business" : "Support"}
                   </small>
@@ -751,6 +764,8 @@ function Workspace({
               <Stickers />
             ) : page === "Coupons" ? (
               <Coupons />
+            ) : page === "Expenses" ? (
+              <Expenses />
             ) : page === "Payments" ? (
               <Payments />
             ) : page === "Shipping" ? (
@@ -814,6 +829,506 @@ function Period({ value, set }) {
 function inPeriod(o, d) {
   return !d || dateKey(o.created) >= dateKey(Date.now() - (d - 1) * 86400000);
 }
+const valueINR = (n) =>
+  (n / 100).toLocaleString("en-IN", {
+    style: "currency",
+    currency: "INR",
+    minimumFractionDigits: n % 100 ? 2 : 0,
+    maximumFractionDigits: 2,
+  });
+const entryID = () =>
+  Array.from(crypto.getRandomValues(new Uint8Array(16)), (v) =>
+    v.toString(16).padStart(2, "0"),
+  ).join("");
+const outcome = (n) => (n < 0 ? "Loss" : n > 0 ? "Profit" : "Break-even");
+
+function CashSummary({ range }) {
+  const { orders, expenses } = useAdmin();
+  const report = cashReport(orders, expenses, period(range || "all"));
+  return (
+    <button className="financeBar" onClick={() => go("Expenses")}>
+      <span>
+        <ReceiptText /> Cash basis
+      </span>
+      <span>
+        Net receipts <b>{valueINR(report.net)}</b>
+      </span>
+      <span>
+        Expenses <b>{valueINR(report.costs)}</b>
+      </span>
+      <span>
+        {outcome(report.profit)} <b>{valueINR(Math.abs(report.profit))}</b>
+      </span>
+      <ArrowRight />
+    </button>
+  );
+}
+function Expenses() {
+  const { orders, expenses } = useAdmin();
+  const [mode, setMode] = useState("all"),
+    [custom, setCustom] = useState(() => period("month")),
+    [q, search] = useState(""),
+    [category, group] = useState(""),
+    [voids, show] = useState(false),
+    [editing, edit] = useState(null),
+    [order, sort] = useState("Latest first"),
+    [limit, more] = useState(30);
+  const range = mode === "custom" ? custom : period(mode);
+  const invalid =
+    (!range.from && mode === "custom") ||
+    !range.to ||
+    range.from > range.to ||
+    range.to > today();
+  const report = cashReport(orders, expenses, range);
+  const { net, profit, receipts, refunds, costs, split } = report;
+  const list = expenses.filter(
+    (e) =>
+      e.voided === voids &&
+      inRange(e.date, range) &&
+      (!category || category === e.category) &&
+      match(q, e.name, e.vendor, e.note, e.category, e.date),
+  );
+  if (order === "Highest amount") list.sort((a, b) => b.paise - a.paise);
+  if (order === "Oldest first") list.reverse();
+  const subtotal = list.reduce((n, e) => n + e.paise, 0);
+  function reset() {
+    search("");
+    group("");
+    show(false);
+    more(30);
+    sort("Latest first");
+  }
+  function done(value) {
+    edit(null);
+    reset();
+    if (!inRange(value.date, range) || invalid) setMode("all");
+  }
+  function download() {
+    csv("expenses", [
+      [
+        "Expense date",
+        "Expense",
+        "Category",
+        "Vendor",
+        "Notes",
+        "Amount INR",
+        "State",
+        "Last updated IST",
+        "Record ID",
+      ],
+      ...list.map((e) => [
+        e.date,
+        e.name,
+        e.category,
+        e.vendor,
+        e.note,
+        (e.paise / 100).toFixed(2),
+        e.voided ? "Voided" : "Active",
+        when(e.at, true),
+        e.id,
+      ]),
+    ]);
+  }
+  function exportReport() {
+    csv("profit-loss", [
+      ["Cash basis in INR", range.from || "Start", range.to],
+      ["Payments received", (receipts / 100).toFixed(2)],
+      ...(refunds
+        ? [["Historical adjustments", (refunds / 100).toFixed(2)]]
+        : []),
+      ["Net receipts", (net / 100).toFixed(2)],
+      ...split.map(([k, n]) => [k, (n / 100).toFixed(2)]),
+      ["Total expenses", (costs / 100).toFixed(2)],
+      ["Profit / loss", (profit / 100).toFixed(2)],
+    ]);
+  }
+  return (
+    <>
+      <Title
+        name="Expenses"
+        description="Record business costs and track profit or loss in rupees."
+      >
+        <button className="gold" onClick={() => edit({})}>
+          <Plus />
+          Add expense
+        </button>
+      </Title>
+      <div className="expenseDates tools">
+        <select
+          aria-label="Expense period"
+          value={mode}
+          onChange={(e) => setMode(e.target.value)}
+        >
+          {Object.entries({
+            all: "All time",
+            1: "Today",
+            30: "Last 30 days",
+            month: "This month",
+            last: "Last month",
+            year: "This year",
+            custom: "Custom dates",
+          }).map(([key, label]) => (
+            <option value={key} key={key}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {mode === "custom" ? (
+          ["from", "to"].map((k) => (
+            <label key={k}>
+              {k === "from" ? "From" : "To"}{" "}
+              <input
+                type="date"
+                max={today()}
+                value={custom[k]}
+                onChange={(e) => setCustom({ ...custom, [k]: e.target.value })}
+              />
+            </label>
+          ))
+        ) : (
+          <small>
+            {range.from ? when(range.from) + " – " : "Through "}
+            {when(range.to)} · IST
+          </small>
+        )}
+        <button disabled={invalid} onClick={exportReport}>
+          <Download />
+          Export P&amp;L
+        </button>
+      </div>
+      {invalid ? (
+        <p role="alert">Choose a valid start and end date up to today.</p>
+      ) : (
+        <>
+          <div className="financeOverview">
+            <section className="cashOutcome">
+              <span>
+                <ChartNoAxesCombined /> Cash {outcome(profit).toLowerCase()}
+              </span>
+              <strong>{valueINR(Math.abs(profit))}</strong>
+              <div>
+                Net receipts <b>{valueINR(net)}</b>
+              </div>
+              <div>
+                Expenses <b>{valueINR(costs)}</b>
+              </div>
+              <small>
+                Based on payments received and costs entered for this period.
+                Unpaid orders are excluded.
+              </small>
+              {refunds > 0 && (
+                <small>
+                  Net receipts include {valueINR(refunds)} in historical
+                  deductions.
+                </small>
+              )}
+            </section>
+            <section className="box spending">
+              <div className="bar">
+                <h2>Spending by category</h2>
+                <b>{valueINR(costs)}</b>
+              </div>
+              {!split.length ? (
+                <p>
+                  Record your first expense for this period to see where the
+                  money went.
+                </p>
+              ) : (
+                split.map(([k, n]) => (
+                  <button
+                    key={k}
+                    aria-pressed={category === k && !voids}
+                    onClick={() => {
+                      reset();
+                      if (category !== k || voids) group(k);
+                    }}
+                  >
+                    <span>{k}</span>
+                    <b>{valueINR(n)}</b>
+                    <i>
+                      <i style={{ width: (100 * n) / costs + "%" }} />
+                    </i>
+                  </button>
+                ))
+              )}
+            </section>
+          </div>
+          <section className="box ledger">
+            <div className="bar">
+              <h2>Expense ledger</h2>
+              <button disabled={!list.length} onClick={download}>
+                <Download />
+                Export CSV
+              </button>
+            </div>
+            <div className="tools filters">
+              <Find
+                q={q}
+                set={search}
+                placeholder="Search expenses, vendors or notes"
+              />
+              <select
+                value={category}
+                aria-label="Expense category"
+                onChange={(e) => group(e.target.value)}
+              >
+                <option value="">All categories</option>
+                {expenseCategories.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+              <select
+                value={order}
+                aria-label="Sort expenses"
+                onChange={(e) => sort(e.target.value)}
+              >
+                {["Latest first", "Oldest first", "Highest amount"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+              <select
+                aria-label="Entry status"
+                value={voids ? "Voided" : "Active"}
+                onChange={(e) => show(e.target.value === "Voided")}
+              >
+                <option>Active</option>
+                <option>Voided</option>
+              </select>
+              {(q || category || voids) && (
+                <button onClick={reset}>Clear filters</button>
+              )}
+            </div>
+            <small>
+              {list.length} {voids ? "voided" : "active"} · {valueINR(subtotal)}{" "}
+              {voids ? "excluded from expenses" : "shown"} · Filters here only
+              affect the ledger.
+            </small>
+            {!list.length ? (
+              <Empty>
+                {voids || q || category
+                  ? "No matching records."
+                  : "No expenses recorded in this period."}
+              </Empty>
+            ) : (
+              list.slice(0, limit).map((e) => (
+                <button
+                  className="expenseRow"
+                  key={e.id}
+                  onClick={() => edit(e)}
+                >
+                  <span>
+                    <b>{e.name}</b>
+                    {(e.vendor || e.note) && (
+                      <small>
+                        {[e.vendor, e.note].filter(Boolean).join(" · ")}
+                      </small>
+                    )}
+                  </span>
+                  <span>{e.category}</span>
+                  <time>{when(e.date)}</time>
+                  <b>{valueINR(e.paise)}</b>
+                  <ChevronRight />
+                </button>
+              ))
+            )}
+            {list.length > limit && (
+              <button onClick={() => more(limit + 30)}>Show more</button>
+            )}
+          </section>
+        </>
+      )}
+      {editing && (
+        <ExpensePanel
+          key={editing.latest || "new"}
+          item={editing}
+          close={() => edit(null)}
+          done={done}
+        />
+      )}
+    </>
+  );
+}
+function ExpensePanel({ item, close, done }) {
+  const { save, busy, expenses } = useAdmin();
+  const [id] = useState(() => item.id || entryID()),
+    [version] = useState(entryID),
+    [error, fail] = useState("");
+  const current = expenses.find((e) => e.id === id);
+  const stale = item.id && current?.latest !== item.latest;
+  const existing = item.id
+    ? {
+        name: item.name,
+        date: item.date,
+        category: item.category,
+        amount: (item.paise / 100).toFixed(2),
+        vendor: item.vendor,
+        note: item.note,
+      }
+    : {};
+  async function commit(value) {
+    if (busy || stale) return;
+    fail("");
+    try {
+      const checked = expenseInput(value);
+      if (
+        !item.id &&
+        expenses.some(
+          (e) =>
+            !e.voided &&
+            e.name.toLowerCase() === checked.name.toLowerCase() &&
+            e.day === checked.day &&
+            e.paise === checked.paise,
+        ) &&
+        !confirm(
+          "An expense with the same date, name and amount exists. Add a separate entry?",
+        )
+      )
+        return;
+      const ok = await save(
+        "expense",
+        { id, version, previous: item.latest || "", value },
+        value.voided
+          ? "Expense voided"
+          : item.voided
+            ? "Expense restored"
+            : "Expense saved",
+        false,
+      );
+      if (ok) done(value);
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  return (
+    <Modal
+      title={
+        item.voided
+          ? "Voided expense"
+          : item.id
+            ? "Edit expense"
+            : "Add expense"
+      }
+      onClose={close}
+    >
+      {stale && (
+        <p role="alert">
+          This record changed in another session. Close and reopen it to see the
+          latest details.
+        </p>
+      )}
+      <form
+        className="expenseForm"
+        onSubmit={(e) => {
+          e.preventDefault();
+          commit(info(e));
+        }}
+      >
+        <fieldset disabled={busy || item.voided || stale}>
+          <Field
+            title="Expense name"
+            name="name"
+            defaultValue={existing.name}
+            maxLength="100"
+            placeholder="e.g. Vinyl sheets"
+          />
+          <div className="two">
+            <Field
+              title="Amount (₹)"
+              type="number"
+              inputMode="decimal"
+              min="0.01"
+              step="0.01"
+              max="999999999.99"
+              name="amount"
+              defaultValue={existing.amount}
+              placeholder="0.00"
+            />
+            <Field
+              title="Expense date"
+              type="date"
+              name="date"
+              defaultValue={existing.date || today()}
+              min="1970-01-01"
+              max={today()}
+            />
+          </div>
+          <label className="field">
+            Category
+            <select name="category" defaultValue={existing.category || "Other"}>
+              {expenseCategories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <Field
+            title="Vendor (optional)"
+            name="vendor"
+            maxLength="100"
+            defaultValue={existing.vendor}
+            required={false}
+          />
+          <label className="field">
+            Notes (optional)
+            <textarea
+              name="note"
+              maxLength="600"
+              rows="3"
+              defaultValue={existing.note}
+              placeholder="Receipt number, order ID or other details"
+            />
+          </label>
+        </fieldset>
+        {error && <p role="alert">{error}</p>}
+        <div className="tools">
+          {!item.voided && (
+            <button className="gold" disabled={busy || stale}>
+              Save expense
+            </button>
+          )}
+          {item.id && (
+            <button
+              type="button"
+              className={item.voided ? "gold" : "danger"}
+              disabled={busy || stale}
+              onClick={() =>
+                confirm(
+                  item.voided
+                    ? "Restore this expense to the totals?"
+                    : "Exclude this expense from totals? You can restore it from Voided.",
+                ) && commit({ ...existing, voided: !item.voided })
+              }
+            >
+              {item.voided ? "Restore expense" : "Void expense"}
+            </button>
+          )}
+        </div>
+      </form>
+      {item.id && (
+        <div className="piece">
+          <h3>Change history</h3>
+          {Object.values(item.versions)
+            .sort((a, b) => b.at - a.at)
+            .map((v) => (
+              <details key={v.previous} className="changeLog">
+                <summary>
+                  {v.voided ? "Voided" : v.previous ? "Saved" : "Created"} ·{" "}
+                  {when(v.at, true)} · {valueINR(v.paise)}
+                </summary>
+                <p>
+                  {v.name} · {when(v.day)} · {v.category}
+                </p>
+                <p>
+                  {v.vendor} {v.note}
+                </p>
+                <small>Manager ID · {v.actor}</small>
+              </details>
+            ))}
+        </div>
+      )}
+    </Modal>
+  );
+}
+
 function Dashboard({ reports }) {
   const { orders, open, filter } = useAdmin(),
     [range, set] = useState(30);
@@ -853,14 +1368,14 @@ function Dashboard({ reports }) {
       </Title>
       <div className="kpis">
         {[
-          [Wallet, "Net collected", cash(a.collected), "Receipts less refunds"],
-          [ShoppingBag, "Total orders", a.count, "Including cancellations"],
           [
-            IndianRupee,
-            "Order value",
-            cash(a.booked),
-            "Excludes returns & cancellations",
+            Wallet,
+            "Net collected",
+            cash(a.collected),
+            "Payments on these orders",
           ],
+          [ShoppingBag, "Total orders", a.count, "Including cancellations"],
+          [IndianRupee, "Order value", cash(a.booked), "Confirmed sales only"],
           [Clock, "Awaiting payment", cash(a.unpaid), "Open cash on delivery"],
         ].map(([I, t, n, h]) => (
           <section className="box stat" key={t}>
@@ -873,6 +1388,7 @@ function Dashboard({ reports }) {
           </section>
         ))}
       </div>
+      <CashSummary range={range} />
       <div className="dash">
         <section className="box graph">
           <Chart rows={rows} range={range} />
@@ -886,8 +1402,9 @@ function Dashboard({ reports }) {
                 ["Average order", cash(a.average)],
                 ["Discounts", cash(a.discount)],
                 ["Shipping charged", cash(a.shipping)],
-                ["Refunds recorded", cash(a.refunds)],
-                ["Returns", rows.filter((o) => o.status === "Returned").length],
+                ...(a.refunds
+                  ? [["Historical adjustments", cash(a.refunds)]]
+                  : []),
               ].map(([t, n]) => (
                 <div key={t}>
                   <dt>{t}</dt>
@@ -914,14 +1431,12 @@ function Dashboard({ reports }) {
                 </span>
                 <ChevronRight />
               </button>
-              {["Packing", "Shipped", "Delivered", "Returned", "Cancelled"].map(
-                (t) => (
-                  <div className="statusRow" key={t}>
-                    <Tag value={t} />
-                    <b>{rows.filter((o) => o.status === t).length}</b>
-                  </div>
-                ),
-              )}
+              {["Packing", "Shipped", "Delivered", "Cancelled"].map((t) => (
+                <div className="statusRow" key={t}>
+                  <Tag value={t} />
+                  <b>{rows.filter((o) => o.status === t).length}</b>
+                </div>
+              ))}
             </>
           )}
         </section>
@@ -975,8 +1490,8 @@ function Dashboard({ reports }) {
       {reports && (
         <p className="foot">
           Amounts reflect the current state of orders placed in the selected
-          period. Top sticker sales are before discounts and shipping.
-          Collection and refund entries record off-site payments.
+          period. Top sticker sales are before discounts and shipping. Cash
+          profit uses payment dates. See Expenses for a detailed breakdown.
         </p>
       )}
     </>
@@ -1170,11 +1685,9 @@ function Orders() {
       (pay === "All payments" ||
         (pay === "UPI"
           ? o.method === "upi"
-          : pay === "Refunded"
-            ? o.refunded
-            : pay === "Collected"
-              ? paid(o)
-              : o.method === "cod" && !paid(o) && booked(o))),
+          : pay === "Collected"
+            ? paid(o)
+            : o.method === "cod" && !paid(o) && booked(o))),
   );
   return (
     <>
@@ -1213,11 +1726,9 @@ function Orders() {
             value={pay}
             onChange={(e) => pick(e.target.value)}
           >
-            {["All payments", "UPI", "COD due", "Collected", "Refunded"].map(
-              (s) => (
-                <option key={s}>{s}</option>
-              ),
-            )}
+            {["All payments", "UPI", "COD due", "Collected"].map((s) => (
+              <option key={s}>{s}</option>
+            ))}
           </select>
           <label>
             From{" "}
@@ -1672,14 +2183,6 @@ function OrderPanel({ o }) {
             Refund · {cash(r.amount)} · {when(r.at, true)}
           </p>
         ))}
-        {o.method === "upi" &&
-          ["Cancelled", "Returned"].includes(o.status) &&
-          collected(o) > 0 && (
-            <p role="alert">
-              Review the outstanding {cash(collected(o))}. Refunds must be sent
-              through your bank and recorded here separately.
-            </p>
-          )}
         {paid(o) && <b>Net collected · {cash(collected(o))}</b>}
         {!paid(o) && o.status === "Delivered" && (
           <button
@@ -1696,34 +2199,6 @@ function OrderPanel({ o }) {
           >
             Record cash collected
           </button>
-        )}
-        {collected(o) > 0 && (
-          <form
-            className="tools noPrint"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const amount = +info(e).amount;
-              if (
-                confirm(
-                  "Record " +
-                    cash(amount) +
-                    " already refunded outside the app? No money will be sent.",
-                )
-              )
-                act("refund", { amount });
-            }}
-          >
-            <input
-              type="number"
-              required
-              aria-label="Refund amount"
-              placeholder="Amount in ₹"
-              name="amount"
-              min="1"
-              max={collected(o)}
-            />
-            <button disabled={busy}>Record refund</button>
-          </form>
         )}
       </div>
       {!awaitingUPI(o) &&

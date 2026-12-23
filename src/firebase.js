@@ -1,3 +1,4 @@
+import { expenseRevision } from "./expenses";
 import { initializeApp } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
@@ -245,10 +246,10 @@ export async function subscribe(type, params, callback, onError) {
   if (type === "config")
     return onValue(ref(db, "shop"), (s) => callback(s.val() || {}), fail);
   if (type === "manage") {
-    // Wait for all four initial snapshots so reconnecting never flashes
+    // Wait for all initial snapshots so reconnecting never flashes
     // an empty queue or announces an old order as new.
     const result = {};
-    const collections = ["orders", "messages", "ops", "resolved"];
+    const collections = ["orders", "messages", "ops", "resolved", "expenses"];
     let active = true;
     const listeners = collections.map((collection) =>
       onValue(
@@ -263,6 +264,7 @@ export async function subscribe(type, params, callback, onError) {
                 : s.val() || {};
           if (collections.every((name) => Object.hasOwn(result, name)))
             callback({
+              expenses: result.expenses,
               orders: result.orders.map((o) => ({
                 ...o,
                 ...result.ops[o.key],
@@ -446,6 +448,22 @@ async function execute(endpoint, b) {
     if (!/^[a-f0-9]{64}$/.test(b.key)) throw Error("Invalid order.");
     return (await get(ref(db, "proofs/" + b.key))).val();
   }
+  if (endpoint === "manage/expense") {
+    const entry = expenseRevision(b, uid, serverTimestamp());
+    try {
+      await update(ref(db, "expenses/" + b.id), {
+        latest: b.version,
+        ["versions/" + b.version]: entry,
+      });
+    } catch (e) {
+      if (e.code === "PERMISSION_DENIED")
+        throw Error(
+          "Could not save. Check your access and reopen the expense to see any recent changes.",
+        );
+      throw e;
+    }
+    return { saved: true };
+  }
   if (endpoint === "manage/config") {
     const [path, value] = changeConfig(b);
     const patch = { ["shop/" + path]: value };
@@ -482,7 +500,7 @@ async function execute(endpoint, b) {
       changes[privatePath + "/utr"] = b.utr;
       changes[privatePath + "/verifiedBy"] = uid;
     }
-    const hidden = ["note", "collect", "refund"].includes(b.action);
+    const hidden = ["note", "collect"].includes(b.action);
     for (const [key, value] of Object.entries(patch)) {
       if (key === "history")
         changes[base + "/history/" + patch.status] = serverTimestamp();

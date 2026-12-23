@@ -90,17 +90,44 @@ test(
     await send("track", { id, email: "visitor@example.com" }, 404);
     await send("contact", { ...address, message: "Help with a sticker" });
     await send("manage", undefined, 403);
+    const cost = {
+      id: "e".repeat(32),
+      version: "a".repeat(32),
+      previous: "",
+      value: {
+        name: "Ink",
+        category: "Printing & materials",
+        date: "2025-01-01",
+        amount: "35.15",
+      },
+    };
+    await send("manage/expense", cost, 403);
     await send("manage/status", { id, status: "Shipped" }, 403);
     execFileSync(process.execPath, ["manage.js", "grant", address.email], {
       env,
     });
     assert.equal((await send("manage")).messages.length, 1);
+    await send("manage/expense", cost);
+    await send("manage/expense", cost, 400);
+    const changed = {
+      ...cost,
+      previous: cost.version,
+      version: "b".repeat(32),
+      value: { ...cost.value, amount: "100" },
+    };
+    await send("manage/expense", changed);
+    const saved = (await send("manage")).expenses[cost.id];
+    assert.equal(saved.versions[saved.latest].paise, 10000);
+    assert.equal(Object.keys(saved.versions).length, 2);
+    assert.ok(!(await send("config")).expenses);
     await send("manage/status", { id, status: "Delivered" }, 400);
     for (const status of ["Packing", "Shipped", "Delivered"]) {
       await send("manage/status", { id, status });
       assert.equal((await send("track", track)).status, status);
     }
     await send("cancel", track, 400);
+    await send("manage/status", { id, status: "Returned" }, 400);
+    await send("manage/status", { id, action: "refund", amount: 1 }, 400);
     for (const action of ["approve", "decline"]) {
       const { id } = await send("orders", { ...body, key: randomUUID() });
       const lookup = { id, email: address.email };

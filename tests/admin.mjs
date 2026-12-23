@@ -168,9 +168,9 @@ try {
       );
   }
   await click("Record cash collected");
-  await fill({ amount: 12 });
-  await click("Record refund");
-  await p.getByText(/Net collected · ₹101/).waitFor();
+  assert.equal(await panel.getByText("Record refund").count(), 0);
+  assert.equal(await panel.getByText("Mark Returned").count(), 0);
+  await p.getByText(/Net collected · ₹113/).waitFor();
   await click("Close");
   const tracking = (await request("track", { id, email: address.email }))[1];
   assert.equal(tracking.status, "Delivered");
@@ -180,9 +180,9 @@ try {
   await click("Export CSV");
   assert.match((await download).suggestedFilename(), /orders/);
   await route("reports");
-  await p.getByText("₹101", { exact: true }).first().waitFor();
+  await p.getByText("₹113", { exact: true }).first().waitFor();
   console.log(
-    "Fulfilment, tracking, notes, payments, refund, summary and export passed",
+    "Fulfilment, tracking, notes, payments, final sales, summary and export passed",
   );
   await p.setViewportSize({ width: 390, height: 855 });
   await p.locator(".sync").waitFor();

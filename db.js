@@ -6,6 +6,7 @@ export const db = new DatabaseSync(process.env.STORE_DB || "data/store.sqlite");
 db.exec(`
 PRAGMA journal_mode=WAL;
 PRAGMA busy_timeout=3000;
+CREATE TABLE IF NOT EXISTS expenses(id TEXT PRIMARY KEY, latest TEXT NOT NULL, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS shop(path TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS upi_payments(id TEXT PRIMARY KEY, proof TEXT NOT NULL, utr TEXT UNIQUE);
 CREATE TABLE IF NOT EXISTS ops(id TEXT PRIMARY KEY, value TEXT);

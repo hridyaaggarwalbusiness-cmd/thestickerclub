@@ -278,6 +278,64 @@ try {
     "Private UPI evidence, bank review and duplicate reference checks passed.",
   );
   // Manager sizes are exact. Removing a size must also disable checkout
+  const cost = "expenses/" + "a".repeat(32),
+    v1 = "b".repeat(32),
+    v2 = "c".repeat(32);
+  const record = {
+    name: "Label stock",
+    category: "Packaging",
+    vendor: "",
+    note: "",
+    day: Date.parse("2025-05-01"),
+    paise: 9900,
+    actor: "manager",
+    previous: "",
+    at: serverTimestamp(),
+    voided: false,
+  };
+  const saveCost = (client, v, fields = {}) =>
+    update(ref(client, cost), {
+      latest: v,
+      ["versions/" + v]: { ...record, ...fields },
+    });
+  await deny(saveCost(user, v1, { actor: "shopper" }));
+  for (const invalid of [
+    { paise: -1 },
+    { paise: 3.4 },
+    { name: "  " },
+    { actor: "other" },
+    { day: 86400000 * 400000 },
+    { category: "x" },
+    { voided: true },
+    { extra: 1 },
+  ]) {
+    await deny(saveCost(admin, v1, invalid));
+  }
+  await saveCost(admin, v1);
+  await deny(get(ref(user, "expenses")));
+  await deny(get(ref(user, cost)));
+  await deny(saveCost(admin, v2));
+  await saveCost(admin, v2, { previous: v1, paise: 10000 });
+  await deny(set(ref(admin, cost + "/versions/" + v1), null));
+  await deny(set(ref(admin, cost + "/latest"), v1));
+  await deny(set(ref(admin, cost), null));
+  assert.equal((await get(ref(admin, cost + "/versions"))).size, 2);
+  await deny(
+    update(at(admin, path), {
+      status: "Returned",
+      "history/Returned": serverTimestamp(),
+    }),
+  );
+  await deny(
+    update(ref(admin, "ops/" + "a".repeat(64)), {
+      version: 2,
+      refunded: 1,
+      refunds: { 1: { amount: 1, at: serverTimestamp() } },
+    }),
+  );
+  console.log(
+    "Manager expense permissions, validation and immutable history passed.",
+  );
   // with the old price, even if the starter catalog offered that size.
   const [, resized] = changeConfig({
     type: "stickers",

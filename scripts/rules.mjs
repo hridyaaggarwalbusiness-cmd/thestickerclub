@@ -1,3 +1,4 @@
+import { categories } from "../src/expenses.js";
 import fs from "node:fs";
 const manager =
   "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )";
@@ -104,7 +105,7 @@ const eligible =
   "(data.parent().child('status').val() == 'Confirmed' || data.parent().child('status').val() == 'Packing')";
 const pending =
   "(data.parent().child('cancelRequested').exists() && !data.parent().child('cancelApproved').exists() && !data.parent().child('cancelDeclined').exists())";
-const stage = `((${eligible} && newData.val() == 'Cancelled') || (data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && (newData.val() == 'Delivered' || newData.val() == 'Returned')) || (data.val() == 'Delivered' && newData.val() == 'Returned'))`;
+const stage = `((${eligible} && newData.val() == 'Cancelled') || (data.val() == 'Confirmed' && newData.val() == 'Packing') || (data.val() == 'Packing' && newData.val() == 'Shipped') || (data.val() == 'Shipped' && newData.val() == 'Delivered'))`;
 // Status lives at orders/$key/receipt/status. Validate against the
 // complete proposed tree so a bank reference cannot be reserved separately.
 const proposedRoot = "newData.parent().parent().parent().parent()";
@@ -300,13 +301,58 @@ rules.art = {
       "newData.isString() && newData.val().length <= 256000 && newData.val().beginsWith('data:image/webp;base64,')",
   },
 };
+// Append a new snapshot and move the pointer atomically. Old versions
+// cannot be changed, deleted or selected again, even by another manager.
+const expense = shape({
+  name: valid(
+    "newData.isString() && newData.val().length <= 100 && newData.val().matches(/.*[^ ].*/)",
+  ),
+  day: valid(
+    "newData.isNumber() && newData.val() >= 0 && newData.val() % 86400000 == 0 && newData.val() <= now + 19800000",
+  ),
+  paise: valid(
+    "newData.isNumber() && newData.val() % 1 == 0 && newData.val() > 0 && newData.val() <= 99999999999",
+  ),
+  category: valid(
+    categories.map((c) => "newData.val() == '" + c + "'").join(" || "),
+  ),
+  note: text(0, 600),
+  vendor: text(0, 100),
+  voided: valid(
+    "newData.isBoolean() && (data.parent().parent().parent().exists() || newData.val() == false)",
+  ),
+  actor: valid("newData.val() == auth.uid"),
+  at: timestamp,
+  previous: valid(
+    "(!data.parent().parent().parent().exists() && newData.val() == '') || newData.val() == data.parent().parent().parent().child('latest').val()",
+  ),
+});
+expense[".write"] =
+  `(${manager}) && !data.exists() && newData.exists() && $version == newData.parent().parent().child('latest').val()`;
+rules.expenses = {
+  ".read": manager,
+  $id: {
+    ".validate":
+      "$id.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['latest','versions']) && !data.child('versions').child(newData.child('latest').val()).exists() && newData.child('versions').child(newData.child('latest').val()).exists()",
+    latest: {
+      ".write": `(${manager}) && newData.exists()`,
+      ".validate":
+        "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)",
+    },
+    versions: { $version: expense },
+    $other: deny,
+  },
+};
 rules.resolved = { ".read": manager, ".write": manager };
 rules.ops = {
   ".read": manager,
   $key: {
-    ".write": manager + " && root.child('orders').child($key).exists()",
+    ".write":
+      manager +
+      " && newData.exists() && root.child('orders').child($key).exists()",
     ".validate":
-      "(!data.exists() && newData.child('version').val() == 1) || newData.child('version').val() == data.child('version').val()+1",
+      "((!data.exists() && newData.child('version').val() == 1) || newData.child('version').val() == data.child('version').val()+1) && newData.child('refunded').val() == data.child('refunded').val() && newData.child('refunds').exists() == data.child('refunds').exists()",
+    refunds: { ".validate": false },
   },
 };
 fs.writeFileSync(

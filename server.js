@@ -1,3 +1,4 @@
+import { revise } from "./src/expenses.js";
 import express from "express";
 import { rateLimit } from "express-rate-limit";
 import helmet from "helmet";
@@ -475,6 +476,11 @@ app.get("/api/manage", (req, res) => {
     }));
   res.json({
     orders,
+    expenses: Object.fromEntries(
+      sql("SELECT id,value FROM expenses")
+        .all()
+        .map((row) => [row.id, JSON.parse(row.value)]),
+    ),
     messages: sql("SELECT * FROM messages ORDER BY created DESC")
       .all()
       .map((m) => ({
@@ -484,6 +490,30 @@ app.get("/api/manage", (req, res) => {
   });
 });
 
+app.post("/api/manage/expense", (req, res) => {
+  const b = req.body;
+  try {
+    const prior = sql("SELECT value FROM expenses WHERE id=?").get(b.id);
+    const next = revise(prior ? JSON.parse(prior.value) : null, b, req.user.id);
+    const result = prior
+      ? sql("UPDATE expenses SET latest=?,value=? WHERE id=? AND latest=?").run(
+          next.latest,
+          JSON.stringify(next),
+          b.id,
+          b.previous,
+        )
+      : sql("INSERT OR IGNORE INTO expenses VALUES(?,?,?)").run(
+          b.id,
+          next.latest,
+          JSON.stringify(next),
+        );
+    if (!result.changes) failure("Expense changed. Reopen it before saving.");
+    publish("manage");
+    res.json({ saved: true });
+  } catch (e) {
+    failure(e.message);
+  }
+});
 app.post("/api/manage/message", (req, res) => {
   const { id, closed } = req.body;
   if (!sql("SELECT id FROM messages WHERE id=?").get(id))
@@ -536,7 +566,7 @@ app.post("/api/manage/status", (req, res) => {
     failure("Order changed. Reopen the order.");
   try {
     const patch = orderChange(current, b, Date.now());
-    const isPrivate = ["note", "collect", "refund"].includes(b.action);
+    const isPrivate = ["note", "collect"].includes(b.action);
     const part = isPrivate ? "private" : "public";
     ops[part] = { ...ops[part], ...patch };
     ops.private = { ...ops.private, version: (current.version || 0) + 1 };

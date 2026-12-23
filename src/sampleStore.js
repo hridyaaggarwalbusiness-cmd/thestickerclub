@@ -1,4 +1,5 @@
 // A new sandbox per page load. This module has no auth, database or storage client.
+import { revise } from "./expenses.js";
 import { originals, totals, orderLine, configure } from "./catalog.js";
 import { changeConfig, orderChange } from "./operations.js";
 
@@ -20,7 +21,7 @@ function makeOrder(i, now) {
   const created = now - (i * 12 + (i % 3)) * hour - 1200000;
   const status =
     ["Confirmed", "Confirmed", "Packing", "Shipped", "Shipped"][i] ||
-    (i % 13 === 0 ? "Cancelled" : i % 19 === 0 ? "Returned" : "Delivered");
+    (i % 13 === 0 ? "Cancelled" : "Delivered");
   const code = i % 4 === 0 ? "STICK15" : "";
   const items = Array.from({ length: 1 + (i % 3) }, (_, j) =>
     orderLine({
@@ -34,8 +35,7 @@ function makeOrder(i, now) {
   else if (status !== "Confirmed") {
     history.Packing = created + 2 * hour;
     if (status !== "Packing") history.Shipped = created + 10 * hour;
-    if (status === "Delivered" || status === "Returned")
-      history[status] = created + 48 * hour;
+    if (status === "Delivered") history[status] = created + 48 * hour;
   }
   return {
     id: "DEMO-" + (32001000 - i),
@@ -78,9 +78,17 @@ export function sampleStore(now = Date.now()) {
     message,
     closed: i === 2,
   }));
-  let data = { orders, messages };
+  let data = { orders, messages, expenses: {} };
   function apply(path, body) {
-    if (path === "status") {
+    if (path === "expense") {
+      data = {
+        ...data,
+        expenses: {
+          ...data.expenses,
+          [body.id]: revise(data.expenses[body.id], body, "Preview"),
+        },
+      };
+    } else if (path === "status") {
       data = {
         ...data,
         orders: data.orders.map((o) =>

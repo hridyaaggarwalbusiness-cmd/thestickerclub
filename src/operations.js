@@ -3,7 +3,6 @@ export const nextStage = {
   Confirmed: "Packing",
   Packing: "Shipped",
   Shipped: "Delivered",
-  Delivered: "Returned",
 };
 export const awaitingUPI = (o) =>
   ["Payment review", "Payment issue"].includes(o.status);
@@ -23,13 +22,11 @@ export const stages = [
   "Shipped",
   "Delivered",
   "Cancelled",
-  "Returned",
 ];
 export function transitions(status) {
   return [
     nextStage[status],
     ...(["Confirmed", "Packing"].includes(status) ? ["Cancelled"] : []),
-    ...(status === "Shipped" ? ["Returned"] : []),
   ].filter(Boolean);
 }
 export const paid = (o) => !!o.paidAt || o.method === "stripe";
@@ -182,7 +179,7 @@ export const canRequest = (o) =>
   ["Confirmed", "Packing"].includes(o.status) &&
   !o.cancelRequested;
 export function orderChange(o, b, now) {
-  const { action, status, tracking = "", carrier = "", note = "", amount } = b;
+  const { action, status, tracking = "", carrier = "", note = "" } = b;
   if (action === "verifyUPI" || action === "flagUPI") {
     requireValue(
       o.method === "upi" && awaitingUPI(o) && !paid(o),
@@ -248,19 +245,6 @@ export function orderChange(o, b, now) {
       "Only delivered COD orders can be marked collected.",
     );
     return { paidAt: now };
-  }
-  if (action === "refund") {
-    requireValue(
-      paid(o) && integer(amount, 1, o.bill.total - (o.refunded || 0)),
-      "Check the available refund balance.",
-    );
-    return {
-      refunded: (o.refunded || 0) + amount,
-      refunds: {
-        ...o.refunds,
-        [String((o.refunded || 0) + amount)]: { amount, at: now },
-      },
-    };
   }
   throw Error("Unknown order action.");
 }

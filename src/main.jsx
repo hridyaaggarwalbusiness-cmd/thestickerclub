@@ -859,9 +859,9 @@ function Details({ p, popup = false, startSize }) {
               surface and press from the center out.
             </details>
             <details>
-              <summary>Shipping & returns</summary>Standard delivery across
-              India in {settings.days} business days. {shippingCopy()}{" "}
-              <a href="#/help">Read our return policy</a>.
+              <summary>Shipping & cancellations</summary>Standard delivery
+              across India in {settings.days} business days. {shippingCopy()}{" "}
+              <a href="#/help">Shipping and cancellation details</a>.
             </details>
           </div>
         </div>
@@ -1148,6 +1148,10 @@ function Checkout() {
           </div>
           <small>Delivery within India in {settings.days} business days.</small>
           <h3>Payment method</h3>
+          <small>
+            All sales are final. No returns or refunds except where required by
+            law.
+          </small>
           <label className="payment">
             <input
               type="radio"
@@ -1386,13 +1390,6 @@ function Order({ order, success = false, tracked = false }) {
           with your order number and UPI reference. Do not pay again.
         </div>
       )}
-      {item.method === "upi" &&
-        ["Cancelled", "Returned"].includes(item.status) && (
-          <small className="reviewCaption">
-            Refunds are handled separately by our team. Contact support for the
-            refund status.
-          </small>
-        )}
       {item.carrier && (
         <p>
           Shipment · {item.carrier} · {item.tracking}
@@ -1806,16 +1803,16 @@ function Information({ page }) {
         {shippingCopy()} Use your order number and checkout email to{" "}
         <a href="#/track">track an order</a>.
       </p>
-      <h3>Returns & cancellations</h3>
+      <h3>Payments & cancellations</h3>
       <p>
         UPI payments are checked manually against bank credits. If your bank
         shows a debit, never pay twice. Contact us with your order number and
-        transaction reference. Refunds are handled separately by the store.{" "}
-        Request cancellation in <a href="#/orders">Your orders</a> before
-        dispatch. Shipping pauses during review. The order is cancelled only if
-        the store approves. For other changes or if an item is damaged or
-        incorrect, <a href="#/contact">contact us</a> within seven days of
-        delivery with your order number to request a replacement or refund.
+        transaction reference. Request cancellation in{" "}
+        <a href="#/orders">Your orders</a> before dispatch. Shipping pauses
+        during review. The order is cancelled only if the store approves. All
+        sales are final. We do not accept returns or offer refunds, except where
+        required by law. If your order arrives damaged or incorrect,{" "}
+        <a href="#/contact">contact us</a> with the order number.
       </p>
       <h3>Sticker care</h3>
       <p>
@@ -1971,7 +1968,7 @@ function Footer() {
           <div>
             <b>Customer care</b>
             <a href="#/track">Track Order</a>
-            <a href="#/help">Shipping & Returns</a>
+            <a href="#/help">Shipping & Cancellations</a>
             <a href="#/contact">Contact</a>
           </div>
           <div>
