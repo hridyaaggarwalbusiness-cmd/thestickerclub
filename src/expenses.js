@@ -76,12 +76,14 @@ export function expenseInput({
   };
 }
 const identifier = /^[0-9a-f]{32}$/;
+const deliveryID = /^delivery_([a-f0-9]{64}|ST-[A-F0-9]{12}|DEMO-[0-9]+)$/;
 export function expenseRevision(b, actor, at) {
   if (
-    !identifier.test(b.id) ||
+    (!identifier.test(b.id) && !deliveryID.test(b.id)) ||
     !identifier.test(b.version) ||
     (b.previous !== "" && !identifier.test(b.previous)) ||
-    (!b.previous && b.value.voided)
+    (!b.previous && b.value.voided && !deliveryID.test(b.id)) ||
+    (deliveryID.test(b.id) && b.value.category !== "Shipping")
   )
     throw Error("Invalid expense record.");
   return {
@@ -100,23 +102,70 @@ export function revise(record, b, actor) {
     versions: { ...record?.versions, [b.version]: value },
   };
 }
-export function expenseList(records = {}) {
-  return Object.entries(records)
-    .map(([id, { latest, versions }]) => ({
+
+// The immutable order is the first ledger entry. Manager revisions use its
+// stable key, so two open dashboards and replayed snapshots cannot book it twice.
+export function expenseList(records = {}, orders = []) {
+  const list = [];
+  for (const [id, { latest, versions }] of Object.entries(records)) {
+    if (deliveryID.test(id)) continue;
+    const value = versions[latest];
+    list.push({ id, latest, versions, ...value, date: isoDay(value.day) });
+  }
+  for (const order of orders) {
+    const { bill, status } = order;
+    if (
+      !bill.deliveryCost ||
+      bill.shipping !== 0 ||
+      ![
+        "Confirmed",
+        "Packing",
+        "Shipped",
+        "Delivered",
+        "Cancelled",
+        "Returned",
+      ].includes(status)
+    )
+      continue;
+    const id = "delivery_" + (order.key || order.id);
+    const at = new Date(order.created).getTime();
+    const original = {
+      name: "Free delivery",
+      day: Date.parse(dateKey(at)),
+      category: "Shipping",
+      paise: Math.round(bill.deliveryCost * 100),
+      vendor: "",
+      note: "",
+      voided: false,
+      at,
+      actor: "Automatic",
+      previous: "",
+    };
+    const { latest = "", versions = {} } = records[id] || {};
+    const value = versions[latest] || original;
+    const excluded = status === "Cancelled" || status === "Returned";
+    list.push({
       id,
       latest,
-      versions,
-      ...versions[latest],
-      date: isoDay(versions[latest].day),
-    }))
-    .sort((a, b) => b.day - a.day || b.at - a.at);
+      order,
+      excluded,
+      versions: { original, ...versions },
+      ...value,
+      voided: excluded || value.voided,
+      date: isoDay(value.day),
+    });
+  }
+  return list.sort((a, b) => b.day - a.day || b.at - a.at);
 }
 export const inRange = (date, { from, to }) =>
   (!from || date >= from) && (!to || date <= to);
 export function cashReport(orders, expenses, range) {
   let receipts = 0,
     refunds = 0,
-    costs = 0;
+    costs = 0,
+    deliveries = 0,
+    count = 0,
+    deliveryCount = 0;
   const split = new Map();
   for (const o of orders) {
     if (!paid(o)) continue;
@@ -129,12 +178,20 @@ export function cashReport(orders, expenses, range) {
   for (const e of expenses) {
     if (e.voided || !inRange(e.date, range)) continue;
     costs += e.paise;
+    count++;
+    if (e.order) {
+      deliveries += e.paise;
+      deliveryCount++;
+    }
     split.set(e.category, (split.get(e.category) || 0) + e.paise);
   }
   return {
     receipts,
     refunds,
     costs,
+    deliveries,
+    count,
+    deliveryCount,
     net: receipts - refunds,
     profit: receipts - refunds - costs,
     split: [...split].sort((a, b) => b[1] - a[1]),

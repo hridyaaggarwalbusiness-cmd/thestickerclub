@@ -70,7 +70,10 @@
             ".validate": false
           },
           "terms": {
-            ".validate": "newData.hasChildren(['fee','threshold','amount','kind','minimum']) && ((newData.child('fee').val() == root.child('shop/delivery').child('fee').val() && newData.child('threshold').val() == root.child('shop/delivery').child('threshold').val()) || (!root.child('shop/delivery').exists() && newData.child('fee').val() == 49 && newData.child('threshold').val() == 499)) && ((newData.parent().child('code').val() == '' && newData.child('amount').val() == 0 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent') || (newData.parent().child('code').val() != '' && ((newData.parent().child('code').val() == 'STICK15' && !root.child('shop/discounts').child(newData.parent().child('code').val()).exists() && newData.child('amount').val() == 15 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent') || (root.child('shop/discounts').child(newData.parent().child('code').val()).child('enabled').val() == true && (root.child('shop/discounts').child(newData.parent().child('code').val()).child('expires').val() == 0 || root.child('shop/discounts').child(newData.parent().child('code').val()).child('expires').val() > now) && newData.child('amount').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('amount').val() && newData.child('minimum').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('minimum').val() && newData.child('kind').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('kind').val()))))",
+            ".validate": "newData.hasChildren(['deliveryCost','fee','threshold','amount','kind','minimum']) && ((newData.child('fee').val() == root.child('shop/delivery').child('fee').val() && newData.child('threshold').val() == root.child('shop/delivery').child('threshold').val()) || (!root.child('shop/delivery').exists() && newData.child('fee').val() == 40 && newData.child('threshold').val() == 150)) && ((newData.parent().child('code').val() == '' && newData.child('amount').val() == 0 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent') || (newData.parent().child('code').val() != '' && ((newData.parent().child('code').val() == 'STICK15' && !root.child('shop/discounts').child(newData.parent().child('code').val()).exists() && newData.child('amount').val() == 15 && newData.child('minimum').val() == 0 && newData.child('kind').val() == 'percent') || (root.child('shop/discounts').child(newData.parent().child('code').val()).child('enabled').val() == true && (root.child('shop/discounts').child(newData.parent().child('code').val()).child('expires').val() == 0 || root.child('shop/discounts').child(newData.parent().child('code').val()).child('expires').val() > now) && newData.child('amount').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('amount').val() && newData.child('minimum').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('minimum').val() && newData.child('kind').val() == root.child('shop/discounts').child(newData.parent().child('code').val()).child('kind').val()))))",
+            "deliveryCost": {
+              ".validate": "(newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 == 0) && newData.val() == (root.child('shop/delivery/deliveryCost').exists() ? root.child('shop/delivery/deliveryCost').val() : 40)"
+            },
             "fee": {
               ".validate": "newData.isNumber()"
             },
@@ -218,7 +221,16 @@
       ".read": true,
       "delivery": {
         ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
-        ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1)"
+        ".validate": "newData.hasChild('revision') && ((!data.exists() && newData.child('revision').val() == 1) || newData.child('revision').val() == data.child('revision').val()+1) && newData.hasChildren(['fee','threshold','deliveryCost'])",
+        "deliveryCost": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 == 0"
+        },
+        "fee": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 == 0"
+        },
+        "threshold": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 == 0"
+        }
       },
       "categories": {
         ".write": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
@@ -252,7 +264,7 @@
     "expenses": {
       ".read": "auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )",
       "$id": {
-        ".validate": "$id.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['latest','versions']) && !data.child('versions').child(newData.child('latest').val()).exists() && newData.child('versions').child(newData.child('latest').val()).exists()",
+        ".validate": "($id.matches(/^[a-f0-9]{32}$/) || ($id.matches(/^delivery_[a-f0-9]{64}$/) && root.child('orders').child($id.replace('delivery_', '')).child('receipt/terms/deliveryCost').val() > 0)) && newData.hasChildren(['latest','versions']) && !data.child('versions').child(newData.child('latest').val()).exists() && newData.child('versions').child(newData.child('latest').val()).exists()",
         "latest": {
           ".write": "(auth != null && (root.child('managers').child(auth.uid).val() == true || (auth.token.email_verified == true && auth.token.email != null && (auth.token.email == root.child('ownerEmail').val() || auth.token.email == root.child('managers').child(auth.uid).val())) )) && newData.exists()",
           ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{32}$/)"
@@ -279,7 +291,7 @@
               ".validate": "newData.isString() && newData.val().length >= 0 && newData.val().length <= 100"
             },
             "voided": {
-              ".validate": "newData.isBoolean() && (data.parent().parent().parent().exists() || newData.val() == false)"
+              ".validate": "newData.isBoolean() && (data.parent().parent().parent().exists() || $id.beginsWith('delivery_') || newData.val() == false)"
             },
             "actor": {
               ".validate": "newData.val() == auth.uid"

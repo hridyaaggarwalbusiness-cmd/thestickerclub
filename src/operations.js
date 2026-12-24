@@ -1,4 +1,9 @@
-import { legacyTags, variantKey, originalCategories } from "./catalog.js";
+import {
+  defaults,
+  legacyTags,
+  variantKey,
+  originalCategories,
+} from "./catalog.js";
 export const nextStage = {
   Confirmed: "Packing",
   Packing: "Shipped",
@@ -56,17 +61,24 @@ export function changeConfig(b) {
     ];
   }
   if (type === "delivery") {
-    const { fee, threshold, days, promo } = v;
+    const {
+      fee,
+      threshold,
+      deliveryCost = defaults.deliveryCost,
+      days,
+      promo,
+    } = v;
     requireValue(
       integer(fee) &&
         integer(threshold) &&
+        integer(deliveryCost) &&
         /^[0-9]{1,2}([–-][0-9]{1,2})?$/.test(days) &&
         (!promo || /^[A-Z0-9_-]{3,25}$/.test(promo)),
       "Check delivery settings.",
     );
     return [
       "delivery",
-      { fee, threshold, days, promo: promo || "", revision: rev },
+      { fee, threshold, deliveryCost, days, promo: promo || "", revision: rev },
     ];
   }
   if (type === "discounts") {

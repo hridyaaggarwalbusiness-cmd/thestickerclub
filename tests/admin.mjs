@@ -290,6 +290,59 @@ try {
   await route("customers");
   await p.locator(".customer").first().click();
   await panel.locator("td").first().waitFor();
+  await click("Close");
+  await route("overview");
+  const costCard = p
+    .locator(".moneyCards button")
+    .filter({ hasText: "Free delivery" });
+  await costCard.getByText("₹0", { exact: true }).waitFor();
+  const [, freeOrder] = await request("orders", {
+    address,
+    items: [{ id: "cat", size: 7, qty: 4 }],
+    method: "cod",
+    key: randomUUID(),
+  });
+  assert.equal(freeOrder.bill.shipping, 0);
+  await costCard.getByText("₹40", { exact: true }).waitFor();
+  await p.getByLabel("Chart metric").selectOption("costs");
+  await p.getByText("Expense trend").waitFor();
+  await costCard.click();
+  const expense = p.locator(".expenseRow");
+  await expense
+    .getByText("#" + freeOrder.id.slice(-8), { exact: false })
+    .waitFor();
+  assert.equal(await expense.count(), 1);
+  await expense.click();
+  await panel.getByText(freeOrder.id, { exact: true }).waitFor();
+  await fill({ amount: 50 });
+  await click("Save expense");
+  await expense.getByText("₹50", { exact: true }).waitFor();
+  await route("shipping");
+  await fill({ threshold: 500, deliveryCost: 60 });
+  await click("Save settings");
+  await p.getByText("Store settings saved").waitFor();
+  const [, paidOrder] = await request("orders", {
+    address,
+    items: [{ id: "cat", size: 7, qty: 4 }],
+    method: "cod",
+    key: randomUUID(),
+  });
+  assert.equal(paidOrder.bill.shipping, 33);
+  await route("overview");
+  await costCard.getByText("₹50", { exact: true }).waitFor();
+  await p
+    .getByRole("button", { name: "#" + freeOrder.id.slice(-8) })
+    .first()
+    .click();
+  await p.locator(".orderCost").click();
+  await fill({ amount: 30 });
+  await click("Save expense");
+  await panel.getByText(/Store delivery cost · ₹30/).waitFor();
+  await click("Close");
+  await costCard.getByText("₹30", { exact: true }).waitFor();
+  console.log(
+    "Delivery ledger, rate changes, expense chart and editing in both views passed",
+  );
   assert.deepEqual(errors, []);
   console.log(
     "Mobile edit, delete, restoration, historical receipt, inbox and customer history passed",

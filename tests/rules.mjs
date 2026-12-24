@@ -109,6 +109,11 @@ try {
     forged.receipt[field] = serverTimestamp();
     await deny(set(ref(user, path), forged));
   }
+  const forgedDelivery = order();
+  forgedDelivery.receipt.terms.deliveryCost = 1;
+  await deny(set(ref(user, path), forgedDelivery));
+  delete forgedDelivery.receipt.terms.deliveryCost;
+  await deny(set(ref(user, path), forgedDelivery));
   const noFee = order();
   delete noFee.receipt.terms.codFee;
   await deny(set(ref(user, path), noFee));
@@ -318,6 +323,16 @@ try {
   ]) {
     await deny(saveCost(admin, v1, invalid));
   }
+  const deliveryEntry = (db, key, version, fields) =>
+    update(ref(db, "expenses/delivery_" + key), {
+      latest: version,
+      ["versions/" + version]: { ...record, category: "Shipping", ...fields },
+    });
+  await deny(deliveryEntry(user, "a".repeat(64), v1, { actor: "shopper" }));
+  await deny(deliveryEntry(admin, "0".repeat(64), v1, {}));
+  await deliveryEntry(admin, "a".repeat(64), v1, { paise: 5000 });
+  await deny(deliveryEntry(admin, "a".repeat(64), v2, { paise: 3000 }));
+  await deliveryEntry(admin, "a".repeat(64), v2, { paise: 3000, previous: v1 });
   await saveCost(admin, v1);
   await deny(get(ref(user, "expenses")));
   await deny(get(ref(user, cost)));

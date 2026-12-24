@@ -211,8 +211,9 @@ export const originals = [
 // carry their own item, delivery and discount terms.
 export const starterSizes = [5, 7, 10];
 export const defaults = {
-  fee: 49,
-  threshold: 499,
+  fee: 40,
+  threshold: 150,
+  deliveryCost: 40,
   days: "5–8",
   promo: "STICK15",
 };
@@ -292,6 +293,7 @@ export function terms(code = "", method = "") {
   if (code && !c) throw Error("This coupon is invalid or expired.");
   return {
     fee: settings.fee,
+    deliveryCost: settings.deliveryCost,
     ...(method === "cod" ? { codFee: COD_FEE } : {}),
     threshold: settings.threshold,
     kind: c?.kind || "percent",
@@ -314,6 +316,10 @@ export function calculate(subtotal, t) {
     subtotal,
     shipping,
     discount,
+    // Merchant cost is independent of the amount collected from the customer.
+    ...(!shipping && t.deliveryCost
+      ? { deliveryCost: t.deliveryCost, freeFrom: t.fee ? t.threshold : 0 }
+      : {}),
     ...(t.codFee ? { codFee: t.codFee } : {}),
     total: subtotal + shipping - discount + (t.codFee || 0),
   };

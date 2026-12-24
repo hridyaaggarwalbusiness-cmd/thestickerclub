@@ -1527,7 +1527,7 @@ button.proofViewer.zoomed {
   }
 }
 
-.financeBar,
+.moneyCards .stat:last-child,
 .cashOutcome {
   background:
     radial-gradient(ellipse at right top, #423524, transparent 74%), #191816;
@@ -1535,28 +1535,6 @@ button.proofViewer.zoomed {
   border: 0;
   border-radius: 16px;
 }
-.financeBar {
-  width: 100%;
-  margin: 0 0 20px;
-  padding: 18px 22px;
-  justify-content: space-between;
-  gap: 15px;
-  flex-wrap: wrap;
-  text-align: left;
-}
-.financeBar:hover {
-  background: #312a21;
-}
-.financeBar span {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  flex-wrap: wrap;
-  color: #e0d6c6;
-  font-weight: 500;
-}
-.financeBar b,
-.financeBar svg,
 .cashOutcome > span {
   color: #ffd08a;
 }
@@ -1700,16 +1678,6 @@ button.proofViewer.zoomed {
   .financeOverview {
     grid-template-columns: 1fr;
   }
-  .financeBar {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    position: relative;
-    padding-right: 32px;
-  }
-  .financeBar > svg {
-    position: absolute;
-    right: 10px;
-  }
 }
 @media (max-width: 740px) {
   .expenseRow {
@@ -1740,19 +1708,6 @@ button.proofViewer.zoomed {
   .ledger .find {
     flex-basis: 100%;
   }
-  .financeBar {
-    padding: 16px 26px 16px 14px;
-    gap: 12px;
-  }
-  .financeBar span {
-    font-size: 12px;
-    gap: 4px;
-  }
-  .financeBar b {
-    width: 100%;
-    font-size: 14px;
-    overflow-wrap: anywhere;
-  }
   .expenseDates button {
     margin: 0;
   }
@@ -1776,5 +1731,122 @@ button.proofViewer.zoomed {
   }
   .expenseRow > b {
     max-width: 112px;
+  }
+}
+.moneyCards .stat {
+  align-items: stretch;
+  text-align: left;
+  gap: 0;
+  position: relative;
+}
+.moneyCards .stat span {
+  padding-right: 12px;
+  line-height: 1.2;
+}
+.moneyCards .stat::after {
+  content: "";
+  position: absolute;
+  right: 15px;
+  top: 21%;
+  width: 6px;
+  height: 6px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  opacity: 0.45;
+}
+.moneyCards .stat:hover {
+  border-color: #c8aa76;
+  transform: translateY(-2px);
+}
+.moneyCards .stat:last-child span,
+.moneyCards .stat:last-child small {
+  color: #f4dfbb;
+}
+.moneyCards .stat:last-child svg {
+  background: #ffffff17;
+  color: var(--gold);
+}
+.moneyCards .stat:last-child:hover {
+  background-color: #362b1d;
+}
+.moneyCards .stat small {
+  font-weight: 450;
+}
+.costChart button i {
+  background: linear-gradient(#38947a, #a5daca);
+}
+.costChart button:hover i,
+.costChart button:focus i {
+  background: #23705b;
+}
+.expenseRow .origin {
+  color: #785119;
+  font-weight: 600;
+  white-space: normal;
+}
+.deliveryInfo,
+.orderCost {
+  background: #fff6e4;
+  padding: 15px;
+  border: 1px solid #f1deb9;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  margin: 16px 0;
+  color: #67461c;
+}
+.deliveryInfo b {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.deliveryInfo p {
+  margin: 9px 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.deliveryInfo small {
+  display: block;
+  color: #67461c;
+  line-height: 1.7;
+}
+.orderCost {
+  width: 100%;
+  justify-content: flex-start;
+}
+.orderCost svg:last-child {
+  margin-left: auto;
+}
+.ledger .filters {
+  flex-wrap: wrap;
+}
+.ledger .filters .find {
+  min-width: min(100%, 235px);
+}
+@media (max-width: 760px) {
+  .moneyCards .stat::after {
+    right: 10px;
+    top: 23px;
+    width: 5px;
+    height: 5px;
+  }
+  .moneyCards .stat span {
+    padding-right: 6px;
+  }
+  .moneyCards .stat svg {
+    flex-shrink: 0;
+  }
+  .graph .bar {
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .expenseRow > span {
+    min-width: 0;
+  }
+  .expenseRow small {
+    white-space: normal;
+  }
+  .moneyCards .stat strong {
+    font-size: clamp(19px, 5.9vw, 26px);
   }
 }

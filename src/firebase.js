@@ -2,12 +2,13 @@ import { expenseRevision } from "./expenses";
 import { initializeApp } from "firebase/app";
 import {
   createUserWithEmailAndPassword,
-  getAuth,
+  initializeAuth,
+  browserPopupRedirectResolver,
+  indexedDBLocalPersistence,
   GoogleAuthProvider,
   signInWithPopup,
   signInWithCredential,
   linkWithPopup,
-  setPersistence,
   browserLocalPersistence,
   signOut,
   signInWithEmailAndPassword,
@@ -37,7 +38,6 @@ import {
   totals,
   calculate,
   terms,
-  defaults,
 } from "./catalog";
 import {
   validImage,
@@ -54,14 +54,17 @@ async function start() {
   if (config.projectId !== "stickkerclub")
     throw Error("Unexpected Firebase project.");
   const app = initializeApp(config);
-  const auth = getAuth(app);
+  // Keep the same persistence across tabs. Migrating it after startup
+  // makes an open expense editor see a temporary sign-out.
+  const auth = initializeAuth(app, {
+    persistence: [browserLocalPersistence, indexedDBLocalPersistence],
+    popupRedirectResolver: browserPopupRedirectResolver,
+  });
   const db = getDatabase(
     app,
     "https://stickkerclub-default-rtdb.asia-southeast1.firebasedatabase.app",
   );
   await auth.authStateReady();
-  // Keep refresh credentials in Firebase's per-origin persistence.
-  await setPersistence(auth, browserLocalPersistence);
   return { auth, db };
 }
 const ready = () => (services ??= start());
@@ -205,7 +208,8 @@ function receipt(record, email, key) {
     bill: calculate(
       subtotal,
       record.terms || {
-        ...defaults,
+        fee: 49,
+        threshold: 499,
         kind: "percent",
         amount: record.code === "STICK15" ? 15 : 0,
         minimum: 0,

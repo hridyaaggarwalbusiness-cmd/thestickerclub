@@ -518,6 +518,7 @@ function Workspace({
     [busy, wait] = useState(false),
     [query, search] = useState(""),
     [preset, filter] = useState("All statuses"),
+    [expenseView, setExpenseView] = useState({}),
     previous = useRef(null);
   useEffect(() => {
     if (!data) return;
@@ -536,6 +537,7 @@ function Workspace({
   }, [data]);
   useEffect(() => {
     const update = () => {
+      if (route() !== "Expenses") setExpenseView({});
       change(route());
       expand(false);
       open(null);
@@ -589,7 +591,11 @@ function Workspace({
     <C.Provider
       value={{
         sandbox,
-        expenses: expenseList(data?.expenses),
+        expenses: expenseList(data?.expenses, orders),
+        viewExpenses: (range, source) => {
+          setExpenseView({ mode: String(range || "all"), source });
+          go("Expenses");
+        },
         orders,
         messages,
         open,
@@ -776,7 +782,7 @@ function Workspace({
             ) : page === "Coupons" ? (
               <Coupons />
             ) : page === "Expenses" ? (
-              <Expenses />
+              <Expenses initial={expenseView} />
             ) : page === "Payments" ? (
               <Payments />
             ) : page === "Shipping" ? (
@@ -791,6 +797,9 @@ function Workspace({
       </div>
       {selected && modal?.type === "order" && (
         <OrderPanel key={keyOf(selected)} o={selected} />
+      )}
+      {selected && modal?.type === "delivery" && (
+        <OrderCostEditor order={selected} />
       )}
       {modal?.type === "categories" && <CategoryEditor />}
       {modal?.type === "sticker" && <StickerEditor p={modal.p} />}
@@ -854,29 +863,68 @@ const entryID = () =>
 const outcome = (n) => (n < 0 ? "Loss" : n > 0 ? "Profit" : "Break-even");
 
 function CashSummary({ range }) {
-  const { orders, expenses } = useAdmin();
+  const { orders, expenses, viewExpenses } = useAdmin();
   const report = cashReport(orders, expenses, period(range || "all"));
+  const { count, costs, deliveries, deliveryCount, net, profit } = report;
+  const cards = [
+    [
+      ReceiptText,
+      "Total expenses",
+      costs,
+      count + " active " + (count === 1 ? "entry" : "entries"),
+      "",
+    ],
+    [
+      Truck,
+      "Free delivery",
+      deliveries,
+      deliveryCount +
+        " " +
+        (deliveryCount === 1 ? "order" : "orders") +
+        " · Store paid",
+      "delivery",
+    ],
+    [
+      Package,
+      "Other expenses",
+      costs - deliveries,
+      count -
+        deliveryCount +
+        " manual " +
+        (count - deliveryCount === 1 ? "entry" : "entries"),
+      "manual",
+    ],
+    [
+      ChartNoAxesCombined,
+      outcome(profit),
+      Math.abs(profit),
+      valueINR(net) + " net receipts",
+      "",
+    ],
+  ];
   return (
-    <button className="financeBar" onClick={() => go("Expenses")}>
-      <span>
-        <ReceiptText /> Cash basis
-      </span>
-      <span>
-        Net receipts <b>{valueINR(report.net)}</b>
-      </span>
-      <span>
-        Expenses <b>{valueINR(report.costs)}</b>
-      </span>
-      <span>
-        {outcome(report.profit)} <b>{valueINR(Math.abs(report.profit))}</b>
-      </span>
-      <ArrowRight />
-    </button>
+    <div className="kpis moneyCards">
+      {cards.map(([Icon, title, value, hint, source]) => (
+        <button
+          key={title}
+          className="box stat"
+          onClick={() => viewExpenses(range, source)}
+        >
+          <span>
+            <Icon />
+            {title}
+          </span>
+          <strong>{valueINR(value)}</strong>
+          <small>{hint}</small>
+        </button>
+      ))}
+    </div>
   );
 }
-function Expenses() {
+function Expenses({ initial }) {
   const { orders, expenses } = useAdmin();
-  const [mode, setMode] = useState("all"),
+  const [mode, setMode] = useState(initial.mode || "all"),
+    [source, setSource] = useState(initial.source || ""),
     [custom, setCustom] = useState(() => period("month")),
     [q, search] = useState(""),
     [category, group] = useState(""),
@@ -897,7 +945,17 @@ function Expenses() {
       e.voided === voids &&
       inRange(e.date, range) &&
       (!category || category === e.category) &&
-      match(q, e.name, e.vendor, e.note, e.category, e.date),
+      (!source || !!e.order === (source === "delivery")) &&
+      match(
+        q,
+        e.name,
+        e.vendor,
+        e.note,
+        e.category,
+        e.date,
+        e.order?.id,
+        e.order?.shipping?.name,
+      ),
   );
   if (order === "Highest amount") list.sort((a, b) => b.paise - a.paise);
   if (order === "Oldest first") list.reverse();
@@ -905,13 +963,14 @@ function Expenses() {
   function reset() {
     search("");
     group("");
+    setSource("");
     show(false);
     more(30);
     sort("Latest first");
   }
   function done(value) {
     edit(null);
-    reset();
+    if (!editing?.id) reset();
     if (!inRange(value.date, range) || invalid) setMode("all");
   }
   function download() {
@@ -926,6 +985,12 @@ function Expenses() {
         "State",
         "Last updated IST",
         "Record ID",
+        "Source",
+        "Order ID",
+        "Order date IST",
+        "Order status",
+        "Free shipping threshold INR",
+        "Original delivery cost INR",
       ],
       ...list.map((e) => [
         e.date,
@@ -937,6 +1002,12 @@ function Expenses() {
         e.voided ? "Voided" : "Active",
         when(e.at, true),
         e.id,
+        e.order ? "Free delivery" : "Manual",
+        e.order?.id || "",
+        e.order ? dateKey(e.order.created) : "",
+        e.order?.status || "",
+        e.order?.bill.freeFrom ?? "",
+        e.order?.bill.deliveryCost || "",
       ]),
     ]);
   }
@@ -950,6 +1021,7 @@ function Expenses() {
       ["Net receipts", (net / 100).toFixed(2)],
       ...split.map(([k, n]) => [k, (n / 100).toFixed(2)]),
       ["Total expenses", (costs / 100).toFixed(2)],
+      ["Included store-paid delivery", (report.deliveries / 100).toFixed(2)],
       ["Profit / loss", (profit / 100).toFixed(2)],
     ]);
   }
@@ -973,7 +1045,10 @@ function Expenses() {
           {Object.entries({
             all: "All time",
             1: "Today",
+            7: "Last 7 days",
             30: "Last 30 days",
+            90: "Last 90 days",
+            365: "Last 365 days",
             month: "This month",
             last: "Last month",
             year: "This year",
@@ -1024,8 +1099,10 @@ function Expenses() {
                 Expenses <b>{valueINR(costs)}</b>
               </div>
               <small>
-                Based on payments received and costs entered for this period.
-                Unpaid orders are excluded.
+                Includes {valueINR(report.deliveries)} for{" "}
+                {report.deliveryCount} free{" "}
+                {report.deliveryCount === 1 ? "delivery" : "deliveries"}. Costs
+                count from their expense date. Payments count when received.
               </small>
               {refunds > 0 && (
                 <small>
@@ -1076,7 +1153,7 @@ function Expenses() {
               <Find
                 q={q}
                 set={search}
-                placeholder="Search expenses, vendors or notes"
+                placeholder="Search expenses, orders or vendors"
               />
               <select
                 value={category}
@@ -1087,6 +1164,15 @@ function Expenses() {
                 {expenseCategories.map((c) => (
                   <option key={c}>{c}</option>
                 ))}
+              </select>
+              <select
+                aria-label="Expense source"
+                value={source}
+                onChange={(e) => setSource(e.target.value)}
+              >
+                <option value="">All sources</option>
+                <option value="delivery">Free delivery</option>
+                <option value="manual">Manual expenses</option>
               </select>
               <select
                 value={order}
@@ -1105,7 +1191,7 @@ function Expenses() {
                 <option>Active</option>
                 <option>Voided</option>
               </select>
-              {(q || category || voids) && (
+              {(q || category || voids || source) && (
                 <button onClick={reset}>Clear filters</button>
               )}
             </div>
@@ -1116,7 +1202,7 @@ function Expenses() {
             </small>
             {!list.length ? (
               <Empty>
-                {voids || q || category
+                {voids || q || category || source
                   ? "No matching records."
                   : "No expenses recorded in this period."}
               </Empty>
@@ -1129,6 +1215,12 @@ function Expenses() {
                 >
                   <span>
                     <b>{e.name}</b>
+                    {e.order && (
+                      <small className="origin">
+                        #{e.order.id.slice(-8)} · {e.order.status} ·{" "}
+                        {e.latest ? "Edited" : "Automatic"}
+                      </small>
+                    )}
                     {(e.vendor || e.note) && (
                       <small>
                         {[e.vendor, e.note].filter(Boolean).join(" · ")}
@@ -1150,7 +1242,7 @@ function Expenses() {
       )}
       {editing && (
         <ExpensePanel
-          key={editing.latest || "new"}
+          key={editing.id || "new"}
           item={editing}
           close={() => edit(null)}
           done={done}
@@ -1165,7 +1257,9 @@ function ExpensePanel({ item, close, done }) {
     [version] = useState(entryID),
     [error, fail] = useState("");
   const current = expenses.find((e) => e.id === id);
-  const stale = item.id && current?.latest !== item.latest;
+  const stale =
+    item.id &&
+    (current?.latest !== item.latest || current?.excluded !== item.excluded);
   const existing = item.id
     ? {
         name: item.name,
@@ -1221,6 +1315,28 @@ function ExpensePanel({ item, close, done }) {
       }
       onClose={close}
     >
+      {item.order && (
+        <div className="deliveryInfo">
+          <b>
+            <Truck size={17} /> Store-paid delivery ·{" "}
+            {current?.order?.status || item.order.status}
+          </b>
+          <p>{item.order.id}</p>
+          <small>
+            {when(item.order.created, true)} · {item.order.shipping?.name}
+          </small>
+          <small>
+            Subtotal {cash(item.order.bill.subtotal)} · Free from{" "}
+            {cash(item.order.bill.freeFrom)} · Original cost{" "}
+            {cash(item.order.bill.deliveryCost)}
+          </small>
+          <small>
+            {item.excluded
+              ? "This order is excluded from expenses."
+              : "Changing this cost only updates the expense ledger."}
+          </small>
+        </div>
+      )}
       {stale && (
         <p role="alert">
           This record changed in another session. Close and reopen it to see the
@@ -1265,7 +1381,14 @@ function ExpensePanel({ item, close, done }) {
           </div>
           <label className="field">
             Category
-            <select name="category" defaultValue={existing.category || "Other"}>
+            {item.order && (
+              <input type="hidden" name="category" value="Shipping" />
+            )}
+            <select
+              disabled={!!item.order}
+              name={item.order ? undefined : "category"}
+              defaultValue={existing.category || "Other"}
+            >
               {expenseCategories.map((c) => (
                 <option key={c}>{c}</option>
               ))}
@@ -1296,7 +1419,7 @@ function ExpensePanel({ item, close, done }) {
               Save expense
             </button>
           )}
-          {item.id && (
+          {item.id && !item.excluded && (
             <button
               type="button"
               className={item.voided ? "gold" : "danger"}
@@ -1317,13 +1440,19 @@ function ExpensePanel({ item, close, done }) {
       {item.id && (
         <div className="piece">
           <h3>Change history</h3>
-          {Object.values(item.versions)
-            .sort((a, b) => b.at - a.at)
-            .map((v) => (
-              <details key={v.previous} className="changeLog">
+          {Object.entries(item.versions)
+            .sort((a, b) => b[1].at - a[1].at)
+            .map(([key, v]) => (
+              <details key={key} className="changeLog">
                 <summary>
-                  {v.voided ? "Voided" : v.previous ? "Saved" : "Created"} ·{" "}
-                  {when(v.at, true)} · {valueINR(v.paise)}
+                  {key === "original"
+                    ? "Automatic"
+                    : v.voided
+                      ? "Voided"
+                      : v.previous || item.order
+                        ? "Saved"
+                        : "Created"}{" "}
+                  · {when(v.at, true)} · {valueINR(v.paise)}
                 </summary>
                 <p>
                   {v.name} · {when(v.day)} · {v.category}
@@ -1331,7 +1460,7 @@ function ExpensePanel({ item, close, done }) {
                 <p>
                   {v.vendor} {v.note}
                 </p>
-                <small>Manager ID · {v.actor}</small>
+                {key !== "original" && <small>Manager ID · {v.actor}</small>}
               </details>
             ))}
         </div>
@@ -1503,7 +1632,8 @@ function Dashboard({ reports }) {
         <p className="foot">
           Amounts reflect the current state of orders placed in the selected
           period. Top sticker sales are before discounts and shipping. Cash
-          profit uses payment dates. See Expenses for a detailed breakdown.
+          profit uses payment dates and expense dates. See Expenses for a
+          detailed breakdown.
         </p>
       )}
     </>
@@ -1512,15 +1642,17 @@ function Dashboard({ reports }) {
 function Chart({ rows, range }) {
   const [metric, choose] = useState("collected"),
     [hover, set] = useState(null);
+  const { expenses } = useAdmin();
+  const spending = metric === "costs" || metric === "delivery";
+  const activeCosts = expenses.filter(
+    (e) => !e.voided && (metric !== "delivery" || e.order),
+  );
   const today = Date.parse(dateKey(Date.now())),
     day = 86400000;
-  const days =
-    range ||
-    Math.max(
-      7,
-      1 +
-        (today - Date.parse(dateKey(rows.at(-1)?.created || Date.now()))) / day,
-    );
+  const earliest = spending
+    ? (activeCosts.at(-1)?.day ?? today)
+    : Date.parse(dateKey(rows.at(-1)?.created || Date.now()));
+  const days = range || Math.max(7, 1 + (today - earliest) / day);
   const buckets = Math.min(12, days),
     step = Math.ceil(days / buckets);
   const series = Array.from({ length: Math.ceil(days / step) }, (_, i) => {
@@ -1537,13 +1669,20 @@ function Chart({ rows, range }) {
       value: 0,
     };
   });
-  for (const o of rows) {
-    const t = Date.parse(dateKey(o.created)),
-      b = series.find((b) => b.from <= t && b.until >= t);
-    if (b)
-      b.value +=
-        metric === "collected" ? collected(o) : !booked(o) ? 0 : o.bill.total;
-  }
+  if (spending) {
+    for (const e of activeCosts) {
+      const b = series.find((b) => b.from <= e.day && b.until >= e.day);
+      if (b) b.value += e.paise;
+    }
+    for (const b of series) b.value /= 100;
+  } else
+    for (const o of rows) {
+      const t = Date.parse(dateKey(o.created)),
+        b = series.find((b) => b.from <= t && b.until >= t);
+      if (b)
+        b.value +=
+          metric === "collected" ? collected(o) : !booked(o) ? 0 : o.bill.total;
+    }
   const max = Math.max(100, ...series.map((x) => x.value)),
     h = Math.ceil(max / 100) * 100;
   const index = hover ?? series.length - 1,
@@ -1551,7 +1690,7 @@ function Chart({ rows, range }) {
   return (
     <>
       <div className="bar">
-        <h2>Sales trend</h2>
+        <h2>{spending ? "Expense trend" : "Sales trend"}</h2>
         <select
           aria-label="Chart metric"
           value={metric}
@@ -1559,6 +1698,8 @@ function Chart({ rows, range }) {
         >
           <option value="collected">Net collected</option>
           <option value="booked">Order value</option>
+          <option value="costs">Total expenses</option>
+          <option value="delivery">Free delivery</option>
         </select>
       </div>
       <p className="readout">
@@ -1566,7 +1707,10 @@ function Chart({ rows, range }) {
         {point.until !== point.from && " – " + when(point.until)}{" "}
         <b>{cash(point.value)}</b>
       </p>
-      <div className="chart" onMouseLeave={() => set(null)}>
+      <div
+        className={spending ? "chart costChart" : "chart"}
+        onMouseLeave={() => set(null)}
+      >
         {[4, 3, 2, 1, 0].map((n) => (
           <div className="guide" key={n} style={{ bottom: n * 25 + "%" }}>
             <span>{cash((h * n) / 4)}</span>
@@ -2016,8 +2160,20 @@ function UPIReview({ o, act, busy }) {
   );
 }
 
+function OrderCostEditor({ order }) {
+  const { expenses, order: back } = useAdmin();
+  const [item] = useState(() => expenses.find((e) => e.order === order));
+  return (
+    <ExpensePanel
+      item={item}
+      close={() => back(order)}
+      done={() => back(order)}
+    />
+  );
+}
 function OrderPanel({ o }) {
-  const { save, busy } = useAdmin(),
+  const { save, busy, expenses, open } = useAdmin(),
+    cost = expenses.find((e) => e.order === o),
     s = o.shipping;
   const act = (action, fields = {}) =>
     save(
@@ -2126,6 +2282,17 @@ function OrderPanel({ o }) {
           </div>
         </dl>
       </div>
+      {cost && (
+        <button
+          className="orderCost"
+          onClick={() => open({ type: "delivery", key: keyOf(o) })}
+        >
+          <Truck />
+          Store delivery cost ·{" "}
+          {cost.voided ? "Excluded" : valueINR(cost.paise)}
+          <ChevronRight />
+        </button>
+      )}
       <div className="piece">
         <h3>Order history</h3>
         {Object.entries({
@@ -2894,7 +3061,12 @@ function Shipping() {
   function submit(e) {
     e.preventDefault();
     const b = info(e);
-    const value = { ...b, fee: +b.fee, threshold: +b.threshold };
+    const value = {
+      ...b,
+      fee: +b.fee,
+      threshold: +b.threshold,
+      deliveryCost: +b.deliveryCost,
+    };
     if (+b.minDays > +b.maxDays)
       return alert("Check the minimum and maximum delivery times.");
     value.days =
@@ -2937,6 +3109,19 @@ function Shipping() {
         <small>
           The threshold uses the subtotal before discounts. Set either amount to
           zero for free delivery on all orders.
+        </small>
+        <Field
+          title="Store cost per free delivery · ₹"
+          name="deliveryCost"
+          type="number"
+          min={0}
+          max={100000}
+          defaultValue={draft.deliveryCost}
+        />
+        <small>
+          Each confirmed free-delivery order creates one editable Shipping
+          expense at this rate. Set it to zero to stop automatic entries. Rate
+          changes apply to new orders only.
         </small>
         <div className="two">
           <Field

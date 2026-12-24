@@ -101,3 +101,82 @@ test("Editing and voiding preserve the history without double counting", () => {
     assert.throws(() => expenseInput({ ...value, ...bad }));
   }
 });
+
+import { calculate, terms, configure } from "../src/catalog.js";
+test("Store delivery costs follow the saved threshold before discounts, independently of COD", () => {
+  const before = terms("STICK15", "cod");
+  assert.equal(calculate(149, before).shipping, 40);
+  assert.equal(calculate(149, before).deliveryCost, undefined);
+  const equal = calculate(150, before);
+  assert.equal(equal.total, 146);
+  assert.equal(equal.shipping, 0);
+  assert.equal(equal.deliveryCost, 40);
+  assert.equal(calculate(151, before).deliveryCost, 40);
+  try {
+    configure({ delivery: { threshold: 250, fee: 35, deliveryCost: 50 } });
+    assert.equal(calculate(249, terms()).shipping, 35);
+    assert.equal(calculate(250, terms()).deliveryCost, 50);
+    assert.deepEqual(calculate(150, before), equal);
+    configure({ delivery: { threshold: 0, fee: 40, deliveryCost: 30 } });
+    assert.equal(calculate(50, terms()).deliveryCost, 30);
+    configure({ delivery: { threshold: 150, fee: 40, deliveryCost: 0 } });
+    assert.equal(calculate(250, terms()).deliveryCost, undefined);
+  } finally {
+    configure();
+  }
+});
+test("Ledger merges order costs with saved edits and manual expenses without duplication", () => {
+  const created = Date.parse("2025-01-31T19:30Z");
+  const order = {
+    id: "ST-123456789ABC",
+    key: "f".repeat(64),
+    created,
+    method: "cod",
+    status: "Confirmed",
+    bill: calculate(150, terms("", "cod")),
+  };
+  const manual = { [draft.id]: revise(null, draft, "admin") };
+  const entries = expenseList(manual, [order]);
+  const item = entries.find((e) => e.order);
+  assert.equal(item.date, "2025-02-01");
+  assert.equal(item.paise, 4000);
+  const change = {
+    ...draft,
+    id: item.id,
+    value: { ...value, category: "Shipping", amount: "50" },
+  };
+  const saved = { ...manual, [item.id]: revise(null, change, "admin") };
+  const range = period("month", "2025-02-03");
+  const check = (o) => cashReport([o], expenseList(saved, [o]), range);
+  assert.equal(check(order).costs, 6234);
+  assert.equal(check(order).profit, -6234);
+  assert.equal(
+    check({ ...order, paidAt: created, status: "Delivered" }).profit,
+    10666,
+  );
+  assert.equal(check({ ...order, cancelRequested: created }).costs, 6234);
+  assert.equal(check({ ...order, status: "Cancelled" }).costs, 1234);
+  assert.equal(
+    check({ ...order, status: "Payment review", method: "upi" }).costs,
+    1234,
+  );
+  assert.equal(
+    check({ ...order, status: "Payment issue", method: "upi" }).costs,
+    1234,
+  );
+  assert.equal(
+    check({ ...order, bill: { total: 180, shipping: 0 } }).costs,
+    1234,
+  );
+  assert.equal(check({ ...order, bill: calculate(149, terms()) }).costs, 1234);
+  const voided = revise(
+    null,
+    { ...change, value: { ...change.value, voided: true } },
+    "admin",
+  );
+  assert.equal(expenseList({ [item.id]: voided }, [order])[0].voided, true);
+  assert.equal(
+    expenseList(saved, [order]).find((e) => e.order).versions.original.paise,
+    4000,
+  );
+});

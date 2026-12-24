@@ -64,7 +64,9 @@ Proof images are stored separately in Realtime Database under `proofs/{orderKey}
 
 ## Expenses and cash profit
 
-Open **Expenses** to add a paid business cost in INR. The date starts at today in India and can be backdated. Enter the expense name and amount, then optionally choose a category, vendor and notes. Enter actual costs such as printing, packaging and courier fees. Shipping charged to the customer is part of receipts and does not automatically create a courier expense.
+Open **Expenses** to add a paid business cost in INR. The date starts at today in India and can be backdated. Enter the expense name and amount, then optionally choose a category, vendor and notes. Enter actual costs such as printing, packaging and courier fees. Orders start with ₹40 shipping below ₹150 and free shipping from ₹150, based on the sticker subtotal before discounts. The COD convenience fee does not affect eligibility. Change the threshold, customer charge and store cost under Shipping.
+
+Each confirmed free-delivery order automatically contributes one Shipping expense dated to the order in India. The store cost defaults to ₹40. Set the store cost to zero to disable new automatic entries. The receipt stores the rates at checkout. The ledger derives its initial entry from that receipt even when the dashboard is closed. Manager edits are saved by order key and replace the amount in totals. Pending UPI payments are omitted until verified. Cancelled orders stay visible under Voided. Orders made before this feature have no automatic cost. Record any courier charge on customer-paid shipments manually.
 
 The date filter applies to the whole report. Search, category and entry status only filter the ledger and its CSV export. Open a row to edit it or void it. Voided expenses are excluded until restored. Each change creates a manager-only version with the time and manager ID. A stale editor must reopen the expense before saving.
 
@@ -108,7 +110,7 @@ Register `/api/stripe/webhook` for `checkout.session.completed` and `checkout.se
 
 - Manage designs, names, categories and INR pricing from Stickers. Preserve bundled IDs and assets so legacy receipts stay readable.
 - Review artwork and trademark rights, especially the sneaker design. Obtain production print proofs. The WebP illustrations are storefront assets.
-- Update the sample store terms, product claims, delivery estimates, pricing, tax treatment, ₹49 shipping, free shipping threshold of ₹499, and STICK15 promotion for your business. Storefront copy is in `src/main.jsx` and `src/art.jsx`. Rebuild and restart after changes.
+- Update the sample store terms, product claims, delivery estimates, pricing, tax treatment, ₹40 shipping, free shipping threshold of ₹150, and STICK15 promotion for your business. Storefront copy is in `src/main.jsx` and `src/art.jsx`. Rebuild and restart after changes.
 - Fulfillment and support are manual. There is no carrier integration, transactional email provider, password recovery email, automated tax service or automated refunds.
 - Use HTTPS. Set `PROXY_HOPS` only to the known number of trusted reverse proxy hops. Review session settings, user data retention, manager permissions and rate limits for the deployment. Set up monitoring and backups.
 - The automated tests use a separate database inside `work/`. They cover price calculations, tampered inputs, checkout, duplicate submissions, manager permissions and order status changes.

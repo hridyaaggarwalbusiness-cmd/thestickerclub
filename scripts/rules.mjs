@@ -1,3 +1,4 @@
+import { defaults } from "../src/catalog.js";
 import { categories } from "../src/expenses.js";
 import fs from "node:fs";
 const manager =
@@ -152,7 +153,12 @@ const active =
   ".child('expires').val() > now) && " +
   match(coupon, ["amount", "minimum", "kind"]) +
   ")";
+const validCost =
+  "newData.isNumber() && newData.val() >= 0 && newData.val() <= 100000 && newData.val() % 1 == 0";
 receipt.terms = shape({
+  deliveryCost: valid(
+    `(${validCost}) && newData.val() == (root.child('shop/delivery/deliveryCost').exists() ? root.child('shop/delivery/deliveryCost').val() : ${defaults.deliveryCost})`,
+  ),
   fee: valid("newData.isNumber()"),
   threshold: valid("newData.isNumber()"),
   amount: valid("newData.isNumber()"),
@@ -165,7 +171,7 @@ receipt.terms[".validate"] +=
   match(delivery, ["fee", "threshold"]) +
   ") || (!" +
   delivery +
-  ".exists() && newData.child('fee').val() == 49 && newData.child('threshold').val() == 499)) && ((" +
+  `.exists() && newData.child('fee').val() == ${defaults.fee} && newData.child('threshold').val() == ${defaults.threshold})) && ((` +
   code +
   " == '' && " +
   free +
@@ -293,7 +299,15 @@ rules.shop = {
     $other: deny,
   },
   ".read": true,
-  delivery: revision,
+  delivery: {
+    ...revision,
+    deliveryCost: valid(validCost),
+    fee: valid(validCost),
+    threshold: valid(validCost),
+    ".validate":
+      revision[".validate"] +
+      " && newData.hasChildren(['fee','threshold','deliveryCost'])",
+  },
   categories: revision,
   // Commit each number reservation together with its sticker, even on renumbering.
   stickers: {
@@ -337,7 +351,7 @@ const expense = shape({
   note: text(0, 600),
   vendor: text(0, 100),
   voided: valid(
-    "newData.isBoolean() && (data.parent().parent().parent().exists() || newData.val() == false)",
+    "newData.isBoolean() && (data.parent().parent().parent().exists() || $id.beginsWith('delivery_') || newData.val() == false)",
   ),
   actor: valid("newData.val() == auth.uid"),
   at: timestamp,
@@ -351,7 +365,7 @@ rules.expenses = {
   ".read": manager,
   $id: {
     ".validate":
-      "$id.matches(/^[a-f0-9]{32}$/) && newData.hasChildren(['latest','versions']) && !data.child('versions').child(newData.child('latest').val()).exists() && newData.child('versions').child(newData.child('latest').val()).exists()",
+      "($id.matches(/^[a-f0-9]{32}$/) || ($id.matches(/^delivery_[a-f0-9]{64}$/) && root.child('orders').child($id.replace('delivery_', '')).child('receipt/terms/deliveryCost').val() > 0)) && newData.hasChildren(['latest','versions']) && !data.child('versions').child(newData.child('latest').val()).exists() && newData.child('versions').child(newData.child('latest').val()).exists()",
     latest: {
       ".write": `(${manager}) && newData.exists()`,
       ".validate":

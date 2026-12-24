@@ -13,13 +13,15 @@ test("Catalog artwork, pricing and shipping", () => {
   const item = { id: "koi", size: 10, qty: 2 };
   assert.deepEqual(totals([item], "STICK15"), {
     subtotal: 318,
-    shipping: 49,
+    shipping: 0,
+    deliveryCost: 40,
+    freeFrom: 150,
     discount: 48,
-    total: 319,
+    total: 270,
   });
   assert.equal(totals([{ ...item, qty: 4 }]).shipping, 0);
-  assert.equal(totals([item], "STICK15", "cod").total, 338);
-  assert.equal(totals([item], "STICK15", "upi").total, 319);
+  assert.equal(totals([item], "STICK15", "cod").total, 289);
+  assert.equal(totals([item], "STICK15", "upi").total, 270);
   assert.equal(totals([{ ...item, qty: 4 }], "", "cod").total, 655);
   for (const data of [
     [item, item],
@@ -87,7 +89,7 @@ test(
     await send("orders", { ...body, items: [] }, 400);
     const { id, bill } = await send("orders", body);
     assert.equal((await send("orders", body)).id, id);
-    assert.equal(bill.total, 157);
+    assert.equal(bill.total, 148);
     assert.equal(bill.codFee, 19);
     assert.equal((await send("orders")).length, 1);
     const track = { id, email: address.email };
@@ -178,7 +180,7 @@ test(
       id: pendingUPI.id,
       action: "verifyUPI",
       utr: "012345678901",
-      amount: 138,
+      amount: 129,
     };
     await send("manage/status", { id: pendingUPI.id, status: "Packing" }, 400);
     await send("manage/status", { ...check, amount: 137 }, 400);
@@ -195,7 +197,7 @@ test(
       (o) => o.id === pendingUPI.id,
     );
     assert.equal(confirmed.status, "Confirmed");
-    assert.equal(summary([confirmed]).collected, 138);
+    assert.equal(summary([confirmed]).collected, 129);
     const tracked = await send("track", {
       id: pendingUPI.id,
       email: address.email,
