@@ -1401,7 +1401,10 @@ function Order({ order, success = false, tracked = false }) {
             </small>
           ) : (
             !awaitingUPI(item) && (
-              <p>Keep your order number for tracking on another device.</p>
+              <p>
+                Sign in with the same account to track your order on another
+                device.
+              </p>
             )
           )}
         </div>
@@ -1432,6 +1435,17 @@ function Order({ order, success = false, tracked = false }) {
             contact support
           </a>{" "}
           with your order number and UPI reference. Do not pay again.
+        </div>
+      )}
+      {item.shipment && (
+        <div className="reviewNote" role="status">
+          <strong>{item.shipment.state}</strong>
+          {item.shipment.pickup === "scheduled" && (
+            <p>Pickup scheduled · {item.shipment.pickupDate}</p>
+          )}
+          <small>
+            Updated {new Date(item.shipment.updated).toLocaleString("en-IN")}
+          </small>
         </div>
       )}
       {item.carrier && (
@@ -1704,6 +1718,7 @@ function Orders({ track }) {
     return (
       <div className="wrap page narrow">
         <h1>Track order</h1>
+        {hosted && <p>Use the Google account you checked out with.</p>}
         <a className="historyLink" href="#/orders">
           <Package size={18} /> Your orders
         </a>
@@ -1852,10 +1867,10 @@ function Information({ page }) {
         UPI payments are checked manually against bank credits. If your bank
         shows a debit, never pay twice. Contact us with your order number and
         transaction reference. Request cancellation in{" "}
-        <a href="#/orders">Your orders</a> before dispatch. Shipping pauses
-        during review. The order is cancelled only if the store approves. All
-        sales are final. We do not accept returns or offer refunds, except where
-        required by law. If your order arrives damaged or incorrect,{" "}
+        <a href="#/orders">Your orders</a> before shipment booking. Shipping
+        pauses during review. The order is cancelled only if the store approves.
+        All sales are final. We do not accept returns or offer refunds, except
+        where required by law. If your order arrives damaged or incorrect,{" "}
         <a href="#/contact">contact us</a> with the order number.
       </p>
       <h3>Sticker care</h3>
@@ -1867,11 +1882,12 @@ function Information({ page }) {
       <p>
         We store UPI screenshots privately for manual bank reconciliation. Only
         store managers can retrieve these uploads. We store checkout and account
-        information to fulfill and track orders, and messages to handle support
-        requests. This browser stores your cart, wishlist and a session that
-        lets you see past orders. Anyone using the same browser profile may see
-        those orders. On a shared device, sign out from My account when you
-        finish. Contact us for data access or deletion requests.
+        information to fulfill and track orders with our courier, and messages
+        to handle support requests. This browser stores your cart, wishlist and
+        a session that lets you see past orders. Anyone using the same browser
+        profile may see those orders. On a shared device, sign out from My
+        account when you finish. Contact us for data access or deletion
+        requests.
       </p>
     </div>
   );

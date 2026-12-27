@@ -1,3 +1,6 @@
+import { rest } from "../shipping/database.js";
+import { createMockUserToken } from "@firebase/util";
+import { start, pickups, poll, manager } from "../shipping/workflow.js";
 // Run only against the local Firebase Realtime Database emulator.
 import { initializeApp, deleteApp } from "firebase/app";
 import {
@@ -176,6 +179,135 @@ try {
     totals([line], "SAVE", "cod").total,
   );
   const at = (db, k = next) => ref(db, k + "/receipt");
+  await deny(get(at(other)));
+  await deny(
+    set(ref(admin, next + "/receipt/shipment"), { state: "Delivered" }),
+  );
+  const locked = "orders/" + "9".repeat(64);
+  await seed(locked, {
+    ...(await get(ref(admin, path))).val(),
+    receipt: {
+      ...(await get(at(admin, path))).val(),
+      shipment: { state: "Booking" },
+    },
+  });
+  await deny(update(at(user, locked), { cancelRequested: serverTimestamp() }));
+  await deny(update(at(admin, locked), { tracking: "test" }));
+  await deny(
+    update(at(admin, locked), {
+      status: "Packing",
+      "history/Packing": serverTimestamp(),
+    }),
+  );
+  await deny(get(ref(admin, "shippingAudit")));
+  const log = "reportAudit/" + "a".repeat(20);
+  const exportRecord = {
+    uid: "manager",
+    report: "orders",
+    at: serverTimestamp(),
+    count: 10,
+    full: false,
+  };
+  await deny(set(ref(user, log), exportRecord));
+  await set(ref(admin, log), exportRecord);
+  await deny(set(ref(admin, log), exportRecord));
+  await deny(get(ref(user, log)));
+  await seed(locked, null);
+  {
+    // Drive the production REST adapter under the restricted password UID.
+    await seed("shippingUid", "backend");
+    const backend = rest(
+      "http://127.0.0.1:" + port,
+      createMockUserToken(
+        { sub: "backend", firebase: { sign_in_provider: "password" } },
+        ns,
+      ),
+      ns,
+    );
+    const config = {
+      warehouse: "Desk",
+      client: "Club",
+      cod: true,
+      defaults: true,
+      time: "15:00",
+    };
+    const skey = "7".repeat(64);
+    const route = "orders/" + skey;
+    const record = (await get(ref(admin, path))).val();
+    await seed(route, record);
+    await assert.rejects(backend.ref(route + "/shipping/name").set("changed"));
+    await assert.rejects(backend.ref("managers/backend").set(true));
+    assert.equal(await manager(backend, { uid: "manager", token: {} }), true);
+    assert.equal(await manager(backend, { uid: "shopper", token: {} }), false);
+    let posts = 0,
+      requests = 0;
+    const fake = {
+      service: async () => {},
+      book: async () => {
+        posts++;
+        return "123456789012";
+      },
+      pickup: async () => {
+        requests++;
+        return "12345";
+      },
+      track: async () => ({ name: "Delivered", at: Date.now() }),
+    };
+    const outcomes = await Promise.allSettled(
+      [1, 2].map(() => start(backend, fake, config, skey, "manager")),
+    );
+    if (!posts) throw outcomes[0].reason;
+    assert.equal(posts, 1);
+    assert.equal(outcomes.filter((r) => r.status === "fulfilled").length, 1);
+    await pickups(backend, fake, config, Date.now());
+    await pickups(backend, fake, config, Date.now());
+    assert.equal(requests, 1);
+    assert.equal(
+      (await get(at(user, route))).val().shipment.pickup,
+      "scheduled",
+    );
+    await poll(backend, fake, skey, Date.now() + 1);
+    assert.equal((await get(at(user, route))).val().status, "Delivered");
+    assert.equal((await get(ref(admin, "ops/" + skey))).exists(), false);
+    await seed(route, record);
+    await assert.rejects(
+      start(
+        backend,
+        {
+          ...fake,
+          book: async () => {
+            throw Error("timeout");
+          },
+        },
+        config,
+        skey,
+        "manager",
+      ),
+      /Check Delhivery/,
+    );
+    await assert.rejects(start(backend, fake, config, skey, "manager"));
+    assert.equal(posts, 1);
+    await seed(route, record);
+    await assert.rejects(
+      start(
+        backend,
+        {
+          ...fake,
+          service: async () => {
+            await update(at(user, route), {
+              cancelRequested: serverTimestamp(),
+            });
+          },
+        },
+        config,
+        skey,
+        "manager",
+      ),
+    );
+    assert.equal(posts, 1);
+    await seed(route, null);
+  }
+
   const request = { cancelRequested: serverTimestamp() };
   const cancel = {
     status: "Cancelled",

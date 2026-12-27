@@ -33,3 +33,9 @@ library-files/
 .agents/
 .DS_Store
 gha-creds-*.json
+
+.secret*
+*.xlsx
+*.csv
+.dev.vars*
+.wrangler/

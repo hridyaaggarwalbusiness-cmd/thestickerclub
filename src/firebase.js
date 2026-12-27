@@ -187,7 +187,7 @@ export async function watchSession(callback) {
   });
 }
 
-// Only the non-personal receipt can be accessed with the order number and email.
+// The receipt lookup key does not grant access. Rules require ownership or manager access.
 // The full shipping record is restricted to the purchaser's own query or managers.
 async function trackingKey(id, email) {
   const bytes = new TextEncoder().encode(
@@ -217,6 +217,7 @@ function receipt(record, email, key) {
     ),
     code: record.code,
     tracking: record.tracking,
+    shipment: record.shipment,
     carrier: record.carrier,
     history: record.history,
     cancelRequested: record.cancelRequested,
@@ -530,4 +531,54 @@ export async function firebaseApi(endpoint, b) {
   } catch (e) {
     throw Error(friendly(e));
   }
+}
+
+let check;
+export async function privateAction(body) {
+  const { auth } = await ready();
+  const { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } =
+    await import("firebase/app-check");
+  check ??= initializeAppCheck(auth.app, {
+    provider: new ReCaptchaEnterpriseProvider(
+      import.meta.env.VITE_APP_CHECK_SITE_KEY,
+    ),
+    isTokenAutoRefreshEnabled: true,
+  });
+  const user = auth.currentUser;
+  if (!user) throw Error("Sign in again.");
+  const origin = new URL(import.meta.env.VITE_SHIPPING_ORIGIN);
+  if (origin.protocol !== "https:" || !origin.hostname.endsWith(".workers.dev"))
+    throw Error("Check shipping configuration.");
+  const [id, attestation] = await Promise.all([
+    user.getIdToken(),
+    getToken(check),
+  ]);
+  const res = await fetch(origin.origin + "/admin", {
+    method: "POST",
+    redirect: "error",
+    cache: "no-store",
+    credentials: "omit",
+    signal: AbortSignal.timeout(45000),
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer " + id,
+      "X-Firebase-AppCheck": attestation.token,
+    },
+    body: JSON.stringify(body),
+  });
+  const result = await res.json();
+  if (!res.ok) throw Error(result.error || "Check manager permissions.");
+  return result;
+}
+
+export async function auditExport({ report, count, full }) {
+  const { auth, db } = await ready();
+  if (!auth.currentUser) throw Error("Sign in again.");
+  await set(push(ref(db, "reportAudit")), {
+    uid: auth.currentUser.uid,
+    report,
+    count,
+    full,
+    at: serverTimestamp(),
+  });
 }

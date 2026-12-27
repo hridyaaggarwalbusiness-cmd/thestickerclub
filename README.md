@@ -4,6 +4,10 @@ This repository contains The Sticker Club storefront, 24 starter sticker designs
 
 The React storefront has a Firebase Hosting build and a separate Express/SQLite development server. Use Node.js 24 and npm. Run the commands from the project root.
 
+## Delhivery One and protected Excel exports
+
+See [shipping setup, tests and recovery](shipping/README.md). Shipping is off by default. Deploy the updated database rules before hosting, including for protected report exports.
+
 ## Run locally
 
 ```sh
@@ -42,7 +46,7 @@ The workflow runs the store tests, builds both sites with `npm run build:firebas
 
 The hosted storefront offers Google sign-in or guest browsing. Skip for now lasts for the current tab. Checkout, order history, tracking and support messages require sign-in. Keep the Google provider enabled and the shop domain authorized. The public web OAuth client ID in `src/CustomerGate.jsx` is used for One Tap. Firebase popup sign-in works independently of One Tap. Browser persistence restores the session until sign-out, revocation or loss of site data. A new browser may require consent or account selection.
 
-**Your orders** at `#/orders` follows the Firebase UID. Upgrading a guest to a new Google account keeps its UID. Signing into an existing account uses its own history. Never merge orders by checkout email. Use the original order number and checkout email for manual tracking of separate purchases.
+**Your orders** at `#/orders` follows the Firebase UID. Upgrading a guest to a new Google account keeps its UID. Signing into an existing account uses its own history. Never merge orders by checkout email. Manual tracking requires the original account, order number and checkout email.
 
 The Express development server uses a private HTTP-only session cookie and a guest-to-order mapping. Run `npm run test:history` after `npm run check` to test browser restarts, profile isolation, account sign-in and manual tracking.
 
@@ -68,9 +72,9 @@ Open **Expenses** to add a paid business cost in INR. The date starts at today i
 
 Each confirmed free-delivery order automatically contributes one Shipping expense dated to the order in India. The store cost defaults to ₹40. Set the store cost to zero to disable new automatic entries. The receipt stores the rates at checkout. The ledger derives its initial entry from that receipt even when the dashboard is closed. Manager edits are saved by order key and replace the amount in totals. Pending UPI payments are omitted until verified. Cancelled orders stay visible under Voided. Orders made before this feature have no automatic cost. Record any courier charge on customer-paid shipments manually.
 
-The date filter applies to the whole report. Search, category and entry status only filter the ledger and its CSV export. Open a row to edit it or void it. Voided expenses are excluded until restored. Each change creates a manager-only version with the time and manager ID. A stale editor must reopen the expense before saving.
+The date filter applies to the whole report. Search, category and entry status only filter the ledger and its Excel export. Open a row to edit it or void it. Voided expenses are excluded until restored. Each change creates a manager-only version with the time and manager ID. A stale editor must reopen the expense before saving.
 
-Cash profit equals receipts less historical adjustments and active expenses in the selected period. COD is counted when recorded as collected and UPI when verified. Old adjustments stay dated to their original entry. The cash view uses recorded payments and costs, so totals depend on accurate entry and can differ from order-date sales. Use Export P&L for the selected period and Export CSV for ledger details.
+Cash profit equals receipts less historical adjustments and active expenses in the selected period. COD is counted when recorded as collected and UPI when verified. Old adjustments stay dated to their original entry. The cash view uses recorded payments and costs, so totals depend on accurate entry and can differ from order-date sales. Use Export P&L for the selected period and Export Excel for ledger details.
 
 Sales are final except where required by law. Return and refund actions are unavailable. Pre-dispatch cancellation requests remain separate and do not move funds.
 
@@ -80,7 +84,7 @@ Open the manager portal at its root URL and sign in with a verified manager acco
 
 - **Orders** receives new orders in real time on Firebase. Search by customer, phone, order number, sticker, courier reference or coupon. Filter by date, stage and payment. Open a record for the itemised receipt, tracking details, private notes, time-stamped history and cancellations. Confirm status changes only when they happen. Shipment tracking takes the courier name and its assigned tracking number (AWB) after booking. Save the details to share them on the customer’s order. Mark the order shipped separately at handover. Order IDs use the checkout’s random identifier prefixed with `ST-`. The table shows only the last eight characters.
 - **Cancellation requests** appear in a live banner and the Orders filter. A customer can request once while an order is Confirmed or Packing. Stop packing and hold dispatch during review. Approval records the cancellation and removes the order from booked value. Declining keeps the original status and resumes fulfillment. The request and decision are timestamped. A database hold cannot stop a courier pickup outside the app.
-- **Reports** groups orders by placement date in India time. Order value includes shipping after discounts and excludes cancellations and unverified payments. Collection records reflect money received outside the app. No funds move. Verify existing deliveries against your COD settlements before recording payments. CSV exports contain customer details. Store them securely.
+- **Reports** groups orders by placement date in India time. Order value includes shipping after discounts and excludes cancellations and unverified payments. Collection records reflect money received outside the app. No funds move. Verify existing deliveries against your COD settlements before recording payments. Excel reports download in an encrypted ZIP. Contact and payment references are masked by default. Keep extracted files private.
 - **Stickers** supports manager uploads, edits, per-design sizes, prices and availability. Enter sizes in centimetres (up to two decimal places), set a whole-rupee price for each, and choose one default. Keep at least one size. Removing a size stops future purchases of it and leaves prior receipts intact. Live listings are orderable. Hidden, sold out and deleted listings are unlisted. Restore a deleted design from the Deleted filter. For print-to-order stock there is no quantity decrement. Uploaded WebP previews are compressed in the browser and saved separately in Realtime Database. Old image versions are retained for historical orders. Keep original print files separately. Listing metadata, images and coupon definitions are public so avoid confidential material. Monitor database usage on the free plan.
 - **Manage categories** in Stickers lets managers create, rename, hide and restore categories. Assign them from the sticker editor. The store uses stable category IDs so renaming a category preserves its assignments.
 - **Coupons** supports a percentage or rupee discount, minimum subtotal and optional inclusive expiry day in India. Disable codes to retire them. **Shipping** manages the standard rate, free shipping threshold, estimated delivery range and featured coupon across the shop. Historical totals use the terms at purchase.

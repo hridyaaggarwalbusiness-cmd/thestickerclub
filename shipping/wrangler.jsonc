@@ -1,0 +1,9 @@
+{
+  "name": "sticker-club-shipping",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {"enabled": false},
+  "triggers": {"crons": ["*/5 * * * *"]},
+  "vars": {"SHIPPING_ENABLED": "false", "COD_ENABLED": "false"}
+}

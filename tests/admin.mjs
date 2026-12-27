@@ -184,8 +184,10 @@ try {
   assert.equal(tracking.tracking, "TRACK700");
   assert(!JSON.stringify(tracking).includes("Private test note"));
   const download = p.waitForEvent("download");
-  await click("Export CSV");
-  assert.match((await download).suggestedFilename(), /orders/);
+  await click("Export Excel");
+  await click("Download ZIP");
+  assert.match((await download).suggestedFilename(), /orders.*\.zip$/);
+  await click("Close");
   await route("reports");
   await p.getByText("₹132", { exact: true }).first().waitFor();
   console.log(
