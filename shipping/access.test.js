@@ -58,3 +58,17 @@ test("status works before Firebase setup and never returns the token", async () 
     shippingEnabled: false,
   });
 });
+
+test("shipping stays disabled when the switch or credential is missing", async () => {
+  for (const env of [
+    { DELHIVERY_TOKEN: "fake" },
+    { SHIPPING_ENABLED: "true" },
+  ]) {
+    const response = await worker.fetch(
+      new Request("https://example.invalid/"),
+      env,
+    );
+    assert.equal((await response.json()).shippingEnabled, false);
+    await worker.scheduled({ scheduledTime: 0 }, env);
+  }
+});
