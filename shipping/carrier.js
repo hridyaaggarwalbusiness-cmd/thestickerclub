@@ -2,7 +2,7 @@ import { calculate } from "./bill.js";
 
 export class Hold extends Error {}
 export const awbPattern = /^\d{8,24}$/;
-export const channel = "Cheekyverse";
+export const channel = "stickiverse";
 export const flyer = Object.freeze({
   type: "Flyer",
   length: 20,
@@ -46,7 +46,7 @@ export function stickerDescription(items) {
 export function settings(env) {
   if (!confirmedRoute(env))
     throw new Hold(
-      "Delhivery must confirm the Cheekyverse channel and warehouse first.",
+      "Delhivery must confirm the stickiverse channel and warehouse first.",
     );
   const { WAREHOUSE, CLIENT, HSN, GSTIN, PICKUP_IST, MODE } = env;
   const defaults = env.USE_CARRIER_DEFAULTS === "true";
@@ -102,7 +102,7 @@ export function manifest(
   c,
 ) {
   if (c.channel !== channel)
-    throw new Hold("Only Cheekyverse shipments are supported.");
+    throw new Hold("Only stickiverse shipments are supported.");
   if (!eligible(r))
     throw new Hold(
       "Refresh the order and check shipment or cancellation status.",
