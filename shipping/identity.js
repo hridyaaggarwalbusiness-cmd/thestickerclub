@@ -40,7 +40,7 @@ export class ShippingIdentity {
           {
             method: "POST",
             headers: { "content-type": "application/json" },
-            redirect: "error",
+            redirect: "manual",
             signal: AbortSignal.timeout(8000),
             body: JSON.stringify({ ...login, returnSecureToken: true }),
           },

@@ -89,7 +89,7 @@ test("carrier requests use form encoding, private token and verified response", 
   const api = carrier("fake", async (url, req) => {
     assert.equal(req.headers.Authorization, "Token fake");
     assert(!url.includes("fake"));
-    assert.equal(req.redirect, "error");
+    assert.equal(req.redirect, "manual");
     if (url.includes("pin-codes"))
       return Response.json({
         delivery_codes: [

@@ -23,7 +23,7 @@ export function rest(base, token, namespace) {
       method,
       headers,
       body: JSON.stringify(body),
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok && res.status !== 412) throw Error("Database operation failed");

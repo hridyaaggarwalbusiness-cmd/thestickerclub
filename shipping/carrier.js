@@ -222,7 +222,7 @@ export function applyScan(r, event, now) {
 export function carrier(token, request = fetch) {
   async function call(path, body, form = false) {
     const response = await request("https://track.delhivery.com" + path, {
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(12000),
       headers: {
         Authorization: "Token " + token,
@@ -301,7 +301,7 @@ export function carrier(token, request = fetch) {
       )
         throw new Hold("Download this label from Delhivery One.");
       const response = await request(link, {
-        redirect: "error",
+        redirect: "manual",
         signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw Error("Label unavailable");
