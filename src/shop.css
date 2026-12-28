@@ -990,7 +990,9 @@ header {
 }
 .clubOffer img {
   width: 51%;
-  mask-image: linear-gradient(90deg, black 80%, transparent);
+  height: clamp(160px, 22vw, 300px);
+  object-fit: contain;
+  padding: 18px;
 }
 .clubOffer > div {
   width: 43%;
@@ -1304,7 +1306,7 @@ header {
   }
   .clubOffer img {
     width: 53%;
-    object-fit: cover;
+    object-fit: contain;
     min-height: 198px;
   }
   .clubOffer > div {

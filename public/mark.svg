@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="40 30 1160 1140" width="1160" height="1140">
-  <title>The Sticker Club — Stick • Peel • Repeat</title>
+  <title>Stickiverse — Stick • Peel • Repeat</title>
   <defs>
     <path id="top" d="M231 600 A390 380 0 0 1 1011 600"/>
     <path id="bottom" d="M174 600 A447 431 0 0 0 1068 600"/>
@@ -21,7 +21,7 @@
     <ellipse cx="622" cy="593" rx="337" ry="319" stroke-width="12"/>
   </g>
   <g fill="white" font-family="Arial, sans-serif" font-weight="900" text-anchor="middle" stroke="white" stroke-width="6">
-    <text font-size="112" letter-spacing="7"><textPath href="#top" startOffset="50%" textLength="1060" lengthAdjust="spacingAndGlyphs">THE STICKER CLUB</textPath></text>
+    <text font-size="112" letter-spacing="7"><textPath href="#top" startOffset="50%" textLength="920" lengthAdjust="spacingAndGlyphs">STICKIVERSE</textPath></text>
     <text font-size="78" letter-spacing="10" stroke-width="4"><textPath href="#bottom" startOffset="50%" textLength="1000" lengthAdjust="spacingAndGlyphs">STICK • PEEL • REPEAT</textPath></text>
     <use href="#star" x="186" y="627"/><use href="#star" x="1063" y="627"/>
   </g>

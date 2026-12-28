@@ -203,9 +203,7 @@ function Logo() {
   return (
     <a className="brand" href="#/overview">
       <img src="/mark.svg" alt="" />
-      <span>
-        <small>The</small>Sticker Club
-      </span>
+      <span>Stickiverse</span>
     </a>
   );
 }
@@ -552,9 +550,7 @@ function Workspace({
     unread = messages.filter((m) => !m.closed).length;
   useEffect(() => {
     document.title =
-      (pending ? "(" + pending + ") " : "") +
-      page +
-      " · The Sticker Club Admin";
+      (pending ? "(" + pending + ") " : "") + page + " · Stickiverse Admin";
   }, [page, pending]);
   const close = () => open(null);
   async function save(path, body, message = "Saved", dismiss = true) {
@@ -3398,7 +3394,7 @@ function Messages() {
                 href={
                   "mailto:" +
                   encodeURIComponent(m.email) +
-                  "?subject=The%20Sticker%20Club"
+                  "?subject=Stickiverse"
                 }
               >
                 <Mail />

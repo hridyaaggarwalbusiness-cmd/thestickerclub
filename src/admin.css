@@ -1247,7 +1247,7 @@ dd {
     background: white;
   }
   .panel section:before {
-    content: "The Sticker Club · Order receipt";
+    content: "Stickiverse · Order receipt";
     font: 600 26px var(--title);
   }
 }
