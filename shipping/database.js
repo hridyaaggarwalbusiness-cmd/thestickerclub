@@ -1,25 +1,10 @@
+import { workerIdentity } from "./identity.js";
 // Private worker account with limited Realtime Database grants. Never log
 // requests, URLs or provider error bodies (REST auth travels in the query).
 let session;
 export async function database(env) {
   if (!session || Date.now() > session.until) {
-    const response = await fetch(
-      "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=" +
-        encodeURIComponent(env.FIREBASE_WEB_KEY),
-      {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        redirect: "error",
-        signal: AbortSignal.timeout(8000),
-        body: JSON.stringify({
-          email: env.SERVICE_EMAIL,
-          password: env.SERVICE_PASSWORD,
-          returnSecureToken: true,
-        }),
-      },
-    );
-    if (!response.ok) throw Error("Service account unavailable");
-    const { idToken } = await response.json();
+    const { idToken } = await workerIdentity(env);
     session = { token: idToken, until: Date.now() + 3000000 };
   }
   return rest(

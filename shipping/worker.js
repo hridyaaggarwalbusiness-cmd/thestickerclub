@@ -1,4 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
+export { ShippingIdentity } from "./identity.js";
+import { workerIdentity } from "./identity.js";
 import { database } from "./database.js";
 import { carrier, settings, awbPattern, Hold } from "./carrier.js";
 import { start, quota, manager, pickups, poll, read } from "./workflow.js";
@@ -46,7 +48,8 @@ async function authenticate(req, env) {
       requiredClaims: ["sub", "exp", "iat"],
     },
   );
-  if (check.payload.sub !== env.FIREBASE_APP_ID) throw Error();
+  if (check.payload.sub !== "1:252333858621:web:55042df8cf45c49c3a6f54")
+    throw Error();
   return { uid: payload.sub, token: payload };
 }
 async function action(db, env, uid, { action, key }) {
@@ -107,6 +110,18 @@ async function webhook(req, env) {
 export default {
   async fetch(req, env) {
     try {
+      // Temporary install verification. No shipment or customer reads.
+      if(req.method==="POST" && new URL(req.url).pathname==="/install" && !enabled(env)){
+        const proof=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(req.headers.get("X-Install")||""));
+        if(Array.from(new Uint8Array(proof),n=>n.toString(16).padStart(2,"0")).join("")!=="43adb2832ed3e5eac35073bfc0523babe05fd69de1b1270a3a28ac674659de2b")return reply({},403);
+        const {localId}=await workerIdentity(env);
+        let databaseConnected=false,service="unverified";
+        try{await read((await database(env)).ref("ownerEmail"));databaseConnected=true;}catch{}
+        if(env.DELHIVERY_TOKEN){
+          try{await carrier(env.DELHIVERY_TOKEN).service({pin:"122003",payment_mode:"Prepaid"});service="ok";}catch(e){service=e instanceof Hold?"unserviceable":"unavailable";}
+        }
+        return reply({localId,databaseConnected,service});
+      }
       if (req.method === "GET" && new URL(req.url).pathname === "/")
         return reply({
           service: "Stickiverse Shipping",
@@ -146,6 +161,7 @@ export default {
     }
   },
   async scheduled(event, env) {
+    if (env.IDENTITY && !enabled(env)) await workerIdentity(env);
     if (!enabled(env)) return;
     try {
       const db = await database(env),
