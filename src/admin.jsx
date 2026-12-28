@@ -1,3 +1,10 @@
+import {
+  shippingReady,
+  shippingOrigin,
+  privateAction,
+  downloadFile,
+  exportReportFile,
+} from "./privateAdmin";
 import React, {
   useState,
   useEffect,
@@ -112,24 +119,8 @@ const initials = (name) =>
 const keyOf = (o) => o.key || o.id;
 const match = (q, ...values) =>
   values.join(" ").toLowerCase().includes(q.toLowerCase().trim());
-function csv(name, rows) {
-  const quote = (v) => {
-    let x = String(v ?? "");
-    if (/^[\s]*[=+@-]/.test(x)) x = "'" + x;
-    return '"' + x.replaceAll('"', '""') + '"';
-  };
-  const file = new Blob(
-    ["\ufeff" + rows.map((r) => r.map(quote).join(",")).join("\r\n")],
-    { type: "text/csv;charset=utf-8" },
-  );
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(file);
-  a.download = "club-" + name + "-" + dateKey(Date.now()) + ".csv";
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-}
 function exportOrders(rows) {
-  csv("orders", [
+  exportReportFile("orders", [
     [
       "Order",
       "Created IST",
@@ -974,7 +965,7 @@ function Expenses({ initial }) {
     if (!inRange(value.date, range) || invalid) setMode("all");
   }
   function download() {
-    csv("expenses", [
+    exportReportFile("expenses", [
       [
         "Expense date",
         "Expense",
@@ -1012,7 +1003,7 @@ function Expenses({ initial }) {
     ]);
   }
   function exportReport() {
-    csv("profit-loss", [
+    exportReportFile("profit-loss", [
       ["Cash basis in INR", range.from || "Start", range.to],
       ["Payments received", (receipts / 100).toFixed(2)],
       ...(refunds
@@ -1146,7 +1137,7 @@ function Expenses({ initial }) {
               <h2>Expense ledger</h2>
               <button disabled={!list.length} onClick={download}>
                 <Download />
-                Export CSV
+                Export Excel
               </button>
             </div>
             <div className="tools filters">
@@ -1497,7 +1488,7 @@ function Dashboard({ reports }) {
         {reports ? (
           <button className="gold" onClick={() => exportOrders(rows)}>
             <Download />
-            Export CSV
+            Export Excel
           </button>
         ) : (
           <button className="gold" onClick={() => open({ type: "sticker" })}>
@@ -1604,7 +1595,7 @@ function Dashboard({ reports }) {
                 label="Export sticker sales"
                 icon={Download}
                 onClick={() =>
-                  csv("stickers", [
+                  exportReportFile("stickers", [
                     ["Design", "Units", "Before discounts"],
                     ...top.map((p) => [p.name, p.units, p.total]),
                   ])
@@ -1768,6 +1759,14 @@ function OrderTable({ rows, compact = false }) {
                 </td>
                 <td>
                   <Tag value={o.status} />
+                  {o.shipment && (
+                    <small>
+                      {o.shipment.state}
+                      {o.shipment.pickup
+                        ? " · Pickup " + o.shipment.pickup
+                        : ""}
+                    </small>
+                  )}
                   {reviewPending(o) && <small>Cancellation requested</small>}
                 </td>
                 {!compact && (
@@ -1858,7 +1857,7 @@ function Orders() {
       >
         <button onClick={() => exportOrders(rows)}>
           <Download />
-          Export CSV
+          Export Excel
         </button>
       </Title>
       <section className="box">
@@ -2171,6 +2170,131 @@ function OrderCostEditor({ order }) {
     />
   );
 }
+function ShippingPanel({ o, busy }) {
+  const [waiting, setWaiting] = useState(false),
+    [message, setMessage] = useState("");
+  const s = o.shipment;
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!shippingReady || s) return;
+    const abort = new AbortController();
+    fetch(shippingOrigin + "/", {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal: abort.signal,
+    })
+      .then((res) => res.json())
+      .then((status) => setEnabled(status.shippingEnabled === true))
+      .catch(() => setEnabled(false));
+    return () => abort.abort();
+  }, [!!s]);
+  async function send(action) {
+    setWaiting(true);
+    setMessage("");
+    try {
+      const result = await privateAction(
+        action === "check" ? { action } : { action, key: o.key },
+      );
+      if (action === "check") {
+        setMessage(
+          result.serviceable
+            ? "Delhivery confirmed prepaid service for PIN 122003. No shipment created."
+            : "Unable to confirm service.",
+        );
+        return;
+      }
+      if (result.pdf)
+        downloadFile(
+          new Blob(
+            [Uint8Array.from(atob(result.pdf), (c) => c.charCodeAt(0))],
+            { type: "application/pdf" },
+          ),
+          "label-" + o.id + ".pdf",
+        );
+      else setMessage("Booked. Pickup will be requested automatically.");
+    } catch (err) {
+      setMessage(
+        err.name === "Error"
+          ? err.message
+          : "Check the order and Delhivery One before retrying.",
+      );
+    } finally {
+      setWaiting(false);
+    }
+  }
+  if (!s && (o.tracking || !["Confirmed", "Packing"].includes(o.status)))
+    return null;
+  return (
+    <div className="piece noPrint">
+      <h3>Delhivery One</h3>
+      {shippingReady && (
+        <button
+          type="button"
+          disabled={busy || waiting}
+          onClick={() => send("check")}
+        >
+          Check Delhivery connection
+        </button>
+      )}
+      {s ? (
+        <>
+          <p role="status">
+            {s.state} · {when(s.updated, true)}
+          </p>
+          {s.pickup && (
+            <p>
+              Pickup{" "}
+              {s.pickup === "review"
+                ? "needs review in Delhivery One"
+                : s.pickup}{" "}
+              {s.pickupDate}
+            </p>
+          )}
+          {!o.tracking && (
+            <small>
+              Do not rebook. If booking stalls, check the order ID in Delhivery
+              One.
+            </small>
+          )}
+          {o.tracking && !s.terminal && (
+            <button disabled={waiting || busy} onClick={() => send("label")}>
+              Download label
+            </button>
+          )}
+        </>
+      ) : (
+        <>
+          <p>
+            {o.method === "upi"
+              ? "Prepaid · ₹0 to collect"
+              : "COD · " + cash(o.bill.total) + " to collect"}
+          </p>
+          <button
+            className="gold"
+            disabled={
+              busy ||
+              waiting ||
+              !enabled ||
+              reviewPending(o) ||
+              (o.method === "upi" && !o.paidAt)
+            }
+            onClick={() => send("start")}
+          >
+            {waiting ? "Booking…" : "Start Shipment"}
+          </button>
+          {!enabled && (
+            <small>
+              Live booking is off. You can still check the connection.
+            </small>
+          )}
+        </>
+      )}
+      {message && <p role="status">{message}</p>}
+    </div>
+  );
+}
+
 function OrderPanel({ o }) {
   const { save, busy, expenses, open } = useAdmin(),
     cost = expenses.find((e) => e.order === o),
@@ -2327,7 +2451,8 @@ function OrderPanel({ o }) {
           </p>
         )}
         <div className="tools noPrint">
-          {!reviewPending(o) &&
+          {!o.shipment &&
+            !reviewPending(o) &&
             transitions(o.status).map((t) => (
               <button
                 key={t}
@@ -2362,7 +2487,9 @@ function OrderPanel({ o }) {
               ? "No payment collected"
               : awaitingUPI(o)
                 ? "UPI payment unverified"
-                : "Awaiting collection"}
+                : o.shipment && o.status === "Delivered"
+                  ? "COD delivered · confirm bank settlement"
+                  : "Awaiting collection"}
         </p>
         {Object.values(o.refunds || {}).map((r) => (
           <p key={r.at}>
@@ -2383,11 +2510,13 @@ function OrderPanel({ o }) {
                 act("collect");
             }}
           >
-            Record cash collected
+            {o.shipment ? "Confirm COD settlement" : "Record cash collected"}
           </button>
         )}
       </div>
-      {!awaitingUPI(o) &&
+      {hosted && <ShippingPanel key={o.key} o={o} busy={busy} />}
+      {!o.shipment &&
+        !awaitingUPI(o) &&
         !reviewPending(o) &&
         !["Cancelled", "Returned"].includes(o.status) && (
           <form

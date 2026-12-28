@@ -191,7 +191,11 @@ receipt.upiRevision = valid(
 receipt.payee = valid("newData.val() == root.child('shop/upi/payee').val()");
 receipt[".validate"] +=
   " && (data.exists() || (newData.hasChild('upiRevision') == newData.hasChild('payee') && newData.hasChild('upiRevision') == newData.parent().parent().parent().child('proofs').child($key).exists()))";
-receipt[".read"] = "auth != null";
+receipt[".read"] =
+  `auth != null && (data.parent().child('uid').val() == auth.uid || (${manager}))`;
+// Only the Admin SDK writes shipment state. Freeze client fulfillment and
+// cancellation atomically with the booking reservation.
+receipt.shipment = deny;
 for (const key of ["tracking", "carrier"])
   receipt[key] = {
     ".write":
@@ -225,8 +229,21 @@ receipt.cancelDeclined = {
   ".validate":
     "data.parent().exists() && newData.val() == now && newData.parent().child('status').val() == data.parent().child('status').val()",
 };
+for (const field of [
+  "status",
+  "carrier",
+  "tracking",
+  "cancelRequested",
+  "cancelApproved",
+  "cancelDeclined",
+]) {
+  receipt[field][".write"] =
+    "(" +
+    receipt[field][".write"] +
+    ") && !data.parent().child('shipment').exists()";
+}
 const orders = {
-  ".indexOn": ["uid"],
+  ".indexOn": ["uid", "receipt/shipment/due", "receipt/shipment/pickup"],
   ".read":
     "auth != null && ((query.orderByChild == 'uid' && query.equalTo == auth.uid) || (" +
     manager +
@@ -385,6 +402,73 @@ rules.ops = {
     ".validate":
       "((!data.exists() && newData.child('version').val() == 1) || newData.child('version').val() == data.child('version').val()+1) && newData.child('refunded').val() == data.child('refunded').val() && newData.child('refunds').exists() == data.child('refunds').exists()",
     refunds: { ".validate": false },
+  },
+};
+// Dedicated password-authenticated backend identity, never a manager.
+// Only allow initial reservation while the current receipt is eligible.
+const worker =
+  "(auth != null && auth.uid == root.child('shippingUid').val() && auth.token.firebase.sign_in_provider == 'password')";
+for (const node of [
+  orders,
+  rules.ownerEmail,
+  rules.managers.$uid,
+  rules.ops,
+  rules.upiReferences.$utr,
+]) {
+  node[".read"] = "(" + node[".read"] + ") || " + worker;
+}
+receipt.shipment = {
+  ".write":
+    worker +
+    " && newData.exists() && (data.exists() || (" +
+    eligible +
+    " && !" +
+    pending +
+    " && !data.parent().child('tracking').exists() && !data.parent().child('carrier').exists()))",
+  ".validate": worker + " && newData.hasChildren(['state','updated'])",
+};
+for (const node of [
+  receipt.status,
+  receipt.tracking,
+  receipt.carrier,
+  receipt.history.$step,
+]) {
+  const parent =
+    node === receipt.history.$step ? "data.parent().parent()" : "data.parent()";
+  node[".write"] =
+    "(" +
+    node[".write"] +
+    ") || (" +
+    worker +
+    " && newData.exists() && " +
+    parent +
+    ".child('shipment').exists())";
+  node[".validate"] = "(" + node[".validate"] + ") || " + worker;
+}
+for (const path of ["shippingLimits", "shippingIndex", "shippingPickup"])
+  rules[path] = { ".read": worker, ".write": worker };
+rules.shippingAudit = {
+  $id: {
+    ".write": worker + " && !data.exists()",
+    awb: { ".write": worker + " && !data.exists()" },
+    pickupId: { ".write": worker + " && !data.exists()" },
+  },
+};
+
+rules.reportAudit = {
+  $id: {
+    ".write": `(${manager}) && !data.exists() && newData.exists() && $id.matches(/^[A-Za-z0-9_-]{20}$/)`,
+    ...shape({
+      uid: valid("newData.val() == auth.uid"),
+      report: valid(
+        "newData.isString() && newData.val().matches(/^(orders|expenses|profit-loss|stickers)$/)",
+      ),
+      at: timestamp,
+      count: valid(
+        "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 == 0",
+      ),
+      full: valid("newData.isBoolean()"),
+    }),
   },
 };
 fs.writeFileSync(

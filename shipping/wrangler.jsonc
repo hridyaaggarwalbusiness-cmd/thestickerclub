@@ -1,0 +1,11 @@
+{
+  "name": "stickiverse-shipping",
+  "main": "worker.js",
+  "compatibility_date": "2026-01-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {"enabled": false},
+  "triggers": {"crons": ["*/5 * * * *"]},
+  "durable_objects":{"bindings":[{"name":"IDENTITY","class_name":"ShippingIdentity"}]},
+  "migrations":[{"tag":"v1","new_sqlite_classes":["ShippingIdentity"]}],
+  "vars": {"SHIPPING_ENABLED": "false", "COD_ENABLED": "false"}
+}

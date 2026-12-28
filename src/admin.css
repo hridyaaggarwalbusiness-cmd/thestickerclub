@@ -1850,3 +1850,10 @@ button.proofViewer.zoomed {
     font-size: clamp(19px, 5.9vw, 26px);
   }
 }
+
+.secureExport {border:0;border-radius:18px;width:min(440px,92vw);padding:26px;color:#30291d}
+.secureExport::backdrop {background:#19140c99}
+.secureExport input[readonly]{font:14px monospace;width:100%;padding:10px}
+.secureExport label:not([hidden]){display:flex;gap:8px;margin:18px 0;align-items:center}
+.secureExport input[type=checkbox]{width:auto}
+.secureExport [role=alert]{color:#a83218}

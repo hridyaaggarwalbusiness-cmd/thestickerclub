@@ -199,7 +199,8 @@ export const reviewPending = (o) =>
 export const canRequest = (o) =>
   ["cod", "upi"].includes(o.method) &&
   ["Confirmed", "Packing"].includes(o.status) &&
-  !o.cancelRequested;
+  !o.cancelRequested &&
+  !o.shipment;
 export function orderChange(o, b, now) {
   const { action, status, tracking = "", carrier = "", note = "" } = b;
   if (action === "verifyUPI" || action === "flagUPI") {

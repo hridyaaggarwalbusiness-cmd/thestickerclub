@@ -1,0 +1,39 @@
+# Delhivery One on Firebase Spark
+
+The storefront and admin site stay on Firebase Hosting. The shipping backend runs on a separate Cloudflare Worker. Firebase Spark cannot deploy Cloud Functions. The Worker uses HTTPS and the existing Realtime Database. Only the backend sends customer details to Delhivery. This integration covers one domestic parcel per order from a single warehouse.
+
+## Activation
+
+1. Confirm the Delhivery One developer portal supports domestic API manifestation, pickup requests and tracking for this account. Confirm the exact client name, warehouse name, pickup slot, COD approval and whether API shipments inherit the saved dimensions, weight, mode and tax profile. The dashboard and API may have different defaults. Check the current label response and webhook headers. Do not place a production order to test connectivity.
+2. Deploy reviewed database rules before hosting with `firebase deploy --only database --project stickkerclub`. The Worker generates its own dedicated random login using a private Cloudflare SQLite Durable Object. The password stays in the object. The account has no recovery mailbox and must never receive manager access. Only an administrator may set the database string at /shippingUid to the verified service UID. Remove that field immediately to revoke access. For rotation, retire the old account, provision a fresh identity, verify its UID and reauthorize it. Never automatically grant a newly created UID access.
+3. App Check uses reCAPTCHA Enterprise for the admin domains. The public site key and app ID are pinned to this project in source. The Worker verifies Firebase ID tokens, App Check and manager grants. Keep global Firebase product enforcement unchanged until all clients, including REST, support it.
+4. Cloudflare Workers Builds deploys from the shipping directory of codex/secure-delhivery. Keep that branch while the integration is connected to it. The checked-in configuration disables shipping and COD. Use Cloudflare Workers Settings → Variables and Secrets to set **encrypted secrets**. Alternatively run `npx wrangler secret put NAME` once per secret and paste at the hidden prompt. Do not send values in chat, GitHub, Vite variables, URLs or logs. Disable request tracing and avoid logging REST subrequests because Firebase REST uses an auth query parameter.
+
+| Worker secret | Value |
+|---|---|
+| DELHIVERY_TOKEN | Production provider token, entered privately |
+| DELHIVERY_WEBHOOK | Separate random 32-byte secret, hex encoded, for optional push |
+| WAREHOUSE, CLIENT | Exact case-sensitive Delhivery names |
+| PICKUP_IST | Pickup time as HH:mm in 24-hour Indian time |
+| USE_CARRIER_DEFAULTS | Set to true only after confirming carrier API defaults |
+| HSN, GSTIN | Business tax values as required for this account |
+| PACK_GRAMS, ITEM_GRAMS, LENGTH_CM, WIDTH_CM, HEIGHT_CM, MAX_ITEMS, MODE | Required without defaults. Enter packing material weight, per-sticker weight, parcel dimensions, capacity and Surface or Express. Explicit mode also requires HSN. |
+
+5. After merge and review, use the existing manual Hosting workflow. The approved Worker URL is pinned in src/firebase.js. Use Check Delhivery connection for a read-only prepaid PIN lookup before booking. Check existing admin access, report downloads and customer history. The button remains disabled while the Worker reports that shipping is off. Protected reports work independently after deploying rules and hosting.
+6. Validate the current API contract with synthetic data in Delhivery's own test environment before activating. The included Worker targets production only. Verify the upstream token, serviceability flags, label format, package details, prepaid value, COD amount, pickup availability and slot policy. For optional push, ask Delhivery to send POST requests to the Worker path `/hook` with Authorization Bearer plus the separate webhook secret and the AWB in Shipment.AWB. If custom authorization is unsupported leave push disconnected. Scheduled tracking works independently.
+7. Only after approval, change the Worker variables `SHIPPING_ENABLED` and, separately, `COD_ENABLED` to true in Cloudflare. A fresh CLI deployment restores the checked-in false values. Monitor the first genuine order through delivery and reconcile the bank credit. No real shipment is included in local tests.
+
+## Operation and recovery
+
+- Start Shipment is a live action. Verify UPI against the bank first. The service calculates the original order total and checks the private reference. COD includes the saved fee once. A delivery scan never creates a bank receipt. Use Confirm COD settlement only after bank reconciliation.
+- Booking reserves the receipt before calling Delhivery. Cancellation requests and manual status overrides are blocked once reserved. Use the courier portal for post-booking exceptions. If a booking is stuck or under review, search Delhivery One by the exact order ID. A project administrator must reconcile the confirmed AWB, receipt and shippingIndex before resuming sync. Clear a reservation only after proving the carrier did not create a shipment. Do not blindly retry.
+- Pickup runs every ten minutes for up to eight queued parcels, with two hours' lead time and Sunday skipped. A warehouse batch waits for pickup scans before another is scheduled. Confirm these assumptions with your warehouse. Public holidays and special slots require review. A missing pickup confirmation holds the queue. Inspect shippingPickup and shippingAudit privately and verify the actual pickup in Delhivery before correcting the affected receipt pickup flags and releasing the gate. Never recreate a shipment to retry pickup.
+- Tracking checks up to six due parcels per ten-minute cycle. A valid push requests a fresh authenticated read. Unknown scans appear under review. Check free-tier CPU, subrequest, storage and download quotas as volume grows. A label is downloaded only from a validated Delhivery HTTPS host. If the account uses a different format, use the portal pending verification.
+- To stop outbound requests, disable SHIPPING_ENABLED. This also stops scheduled sync. Rotate compromised secrets immediately and remove shippingUid if needed. Do not remove receipt locks during an incident.
+- Excel reports are generated locally as XLSX inside an AES-256 ZIP. Save the generated password separately. Extract with a compatible utility such as 7-Zip or Keka. Extracted files are plaintext. The default mask covers named contact fields, tracking, UPI reference, notes and vendor. Other free text and order IDs can still identify people. Hosted export requests write metadata to reportAudit. Authorized managers already able to view data can still copy it. Old downloads and external workbooks are unchanged.
+
+## Verification
+
+Run `npm run check` from the repo root. Run `npm run test:rules` only against a disposable Realtime Database emulator on localhost port 9003. It resets the demo-sticker-club namespace. The suite exercises the restricted REST account, simultaneous starts, cancellation races, ambiguous failures, pickups, delivery, access and immutable export audit. From shipping run `npm ci`, `node --test access.test.js` and `npx wrangler deploy --dry-run`. All carrier calls in automated tests are simulated.
+
+[Firebase plans](https://firebase.google.com/docs/functions/get-started) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Delhivery developer portal](https://one.delhivery.com/developer-portal)
