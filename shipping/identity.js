@@ -22,28 +22,46 @@ export class ShippingIdentity {
       }
       const config = await fetch(
         "https://stickkerclub-admin.web.app/__/firebase/init.json",
-        { redirect: "error", signal: AbortSignal.timeout(5000) },
-      ).then((r) => r.json());
+        { signal: AbortSignal.timeout(5000) },
+      )
+        .then((r) => r.json())
+        .catch(() => null);
       if (
-        config.projectId !== "stickkerclub" ||
+        config?.projectId !== "stickkerclub" ||
         config.appId !== "1:252333858621:web:55042df8cf45c49c3a6f54"
       )
-        throw Error("Unexpected project");
-      const action = create ? "signUp" : "signInWithPassword";
-      const response = await fetch(
-        "https://identitytoolkit.googleapis.com/v1/accounts:" +
-          action +
-          "?key=" +
-          encodeURIComponent(config.apiKey),
-        {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          redirect: "error",
-          signal: AbortSignal.timeout(8000),
-          body: JSON.stringify({ ...login, returnSecureToken: true }),
-        },
+        return new Response("Config", { status: 503 });
+      const authenticate = async (action) => {
+        const response = await fetch(
+          "https://identitytoolkit.googleapis.com/v1/accounts:" +
+            action +
+            "?key=" +
+            encodeURIComponent(config.apiKey),
+          {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            redirect: "error",
+            signal: AbortSignal.timeout(8000),
+            body: JSON.stringify({ ...login, returnSecureToken: true }),
+          },
+        );
+        return response;
+      };
+      const previous = await storage.get("uid");
+      let response = await authenticate(
+        create ? "signUp" : "signInWithPassword",
       );
-      if (!response.ok) return new Response(null, { status: 503 });
+      if (!response.ok && !previous && !create)
+        response = await authenticate("signUp");
+      if (!response.ok) {
+        const code = (
+          await response.json().catch(() => null)
+        )?.error?.message?.split(" ")[0];
+        return new Response(
+          /^[A-Z_]{2,60}$/.test(code) ? code : "Auth " + response.status,
+          { status: 503 },
+        );
+      }
       const { idToken, localId } = await response.json();
       const uid = await storage.get("uid");
       if (!idToken || !localId || (uid && localId !== uid))
@@ -58,6 +76,6 @@ export class ShippingIdentity {
 export async function workerIdentity(env) {
   const stub = env.IDENTITY.get(env.IDENTITY.idFromName("shipping"));
   const response = await stub.fetch("https://identity.internal/");
-  if (!response.ok) throw Error("Identity unavailable");
+  if (!response.ok) throw Error("Identity " + (await response.text()));
   return response.json();
 }

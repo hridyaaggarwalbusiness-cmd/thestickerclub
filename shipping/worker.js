@@ -114,13 +114,14 @@ export default {
       if(req.method==="POST" && new URL(req.url).pathname==="/install" && !enabled(env)){
         const proof=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(req.headers.get("X-Install")||""));
         if(Array.from(new Uint8Array(proof),n=>n.toString(16).padStart(2,"0")).join("")!=="43adb2832ed3e5eac35073bfc0523babe05fd69de1b1270a3a28ac674659de2b")return reply({},403);
-        const {localId}=await workerIdentity(env);
+        const identityStatus=await workerIdentity(env).catch(e=>({problem:/^Identity [A-Z_0-9 ]{2,60}$/i.test(e.message)?e.message:"binding"}));
+        const {localId}=identityStatus;
         let databaseConnected=false,service="unverified";
         try{await read((await database(env)).ref("ownerEmail"));databaseConnected=true;}catch{}
         if(env.DELHIVERY_TOKEN){
           try{await carrier(env.DELHIVERY_TOKEN).service({pin:"122003",payment_mode:"Prepaid"});service="ok";}catch(e){service=e instanceof Hold?"unserviceable":"unavailable";}
         }
-        return reply({localId,databaseConnected,service});
+        return reply({localId,databaseConnected,service,problem:identityStatus.problem});
       }
       if (req.method === "GET" && new URL(req.url).pathname === "/")
         return reply({
