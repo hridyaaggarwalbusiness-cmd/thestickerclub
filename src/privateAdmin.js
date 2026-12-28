@@ -1,7 +1,8 @@
 import { hosted, cloud } from "./bridge";
 import { dateKey } from "./operations";
-export const shippingReady =
-  hosted && !!import.meta.env.VITE_APP_CHECK_SITE_KEY;
+export const shippingOrigin =
+  "https://stickiverse-shipping.stickiverse25.workers.dev";
+export const shippingReady = hosted;
 export async function privateAction(body) {
   if (!shippingReady) throw Error("Secure service is not configured.");
   return (await cloud()).privateAction(body);

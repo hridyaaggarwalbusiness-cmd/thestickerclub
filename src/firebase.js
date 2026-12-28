@@ -540,7 +540,7 @@ export async function privateAction(body) {
     await import("firebase/app-check");
   check ??= initializeAppCheck(auth.app, {
     provider: new ReCaptchaEnterpriseProvider(
-      import.meta.env.VITE_APP_CHECK_SITE_KEY,
+      "6Lf5HVMuAAAAAN4jNUXlO5WGJvwcyyb1s7dct5QK",
     ),
     isTokenAutoRefreshEnabled: true,
   });

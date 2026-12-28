@@ -72,3 +72,20 @@ test("shipping stays disabled when the switch or credential is missing", async (
     await worker.scheduled({ scheduledTime: 0 }, env);
   }
 });
+
+test("installation is closed and disabled scheduler does not touch the account", async () => {
+  const env = {
+    SHIPPING_ENABLED: "false",
+    IDENTITY: {
+      idFromName() {
+        assert.fail("unexpected login");
+      },
+    },
+  };
+  const result = await worker.fetch(
+    new Request("https://example.invalid/install", { method: "POST" }),
+    env,
+  );
+  assert.equal(result.status, 403);
+  await worker.scheduled({ scheduledTime: 0 }, env);
+});

@@ -1,5 +1,6 @@
 import {
   shippingReady,
+  shippingOrigin,
   privateAction,
   downloadFile,
   exportReportFile,
@@ -2173,6 +2174,21 @@ function ShippingPanel({ o, busy }) {
   const [waiting, setWaiting] = useState(false),
     [message, setMessage] = useState("");
   const s = o.shipment;
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    if (!shippingReady || s) return;
+    const abort = new AbortController();
+    fetch(shippingOrigin + "/", {
+      cache: "no-store",
+      credentials: "omit",
+      redirect: "error",
+      signal: abort.signal,
+    })
+      .then((res) => res.json())
+      .then((status) => setEnabled(status.shippingEnabled === true))
+      .catch(() => setEnabled(false));
+    return () => abort.abort();
+  }, [!!s]);
   async function send(action) {
     setWaiting(true);
     setMessage("");
@@ -2259,7 +2275,7 @@ function ShippingPanel({ o, busy }) {
             disabled={
               busy ||
               waiting ||
-              !shippingReady ||
+              !enabled ||
               reviewPending(o) ||
               (o.method === "upi" && !o.paidAt)
             }
@@ -2267,7 +2283,11 @@ function ShippingPanel({ o, busy }) {
           >
             {waiting ? "Booking…" : "Start Shipment"}
           </button>
-          {!shippingReady && <small>Secure shipping setup pending</small>}
+          {!enabled && (
+            <small>
+              Live booking is off. You can still check the connection.
+            </small>
+          )}
         </>
       )}
       {message && <p role="status">{message}</p>}
