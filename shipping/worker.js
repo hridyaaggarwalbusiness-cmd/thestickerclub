@@ -114,12 +114,17 @@ export default {
       if(req.method==="POST" && new URL(req.url).pathname==="/install" && !enabled(env)){
         const proof=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(req.headers.get("X-Install")||""));
         if(Array.from(new Uint8Array(proof),n=>n.toString(16).padStart(2,"0")).join("")!=="43adb2832ed3e5eac35073bfc0523babe05fd69de1b1270a3a28ac674659de2b")return reply({},403);
-        const identityStatus=await workerIdentity(env).catch(e=>({problem:/^Identity [A-Z_0-9 ]{2,60}$/i.test(e.message)?e.message:"binding"}));
+        const diagnostic=e=> e.message.replace(/https?:[^ ]+/g,"URL").replace(/[a-zA-Z0-9_-]{18,}/g,"[redacted]").slice(0,125);
+        const identityStatus=await workerIdentity(env).catch(e=>({problem:diagnostic(e)}));
         const {localId}=identityStatus;
         let databaseConnected=false,service="unverified";
-        try{await read((await database(env)).ref("ownerEmail"));databaseConnected=true;}catch{}
+        if(localId)try{await read((await database(env)).ref("ownerEmail"));databaseConnected=true;}catch(e){identityStatus.problem=diagnostic(e)}
         if(env.DELHIVERY_TOKEN){
-          try{await carrier(env.DELHIVERY_TOKEN).service({pin:"122003",payment_mode:"Prepaid"});service="ok";}catch(e){service=e instanceof Hold?"unserviceable":"unavailable";}
+          try{await carrier(env.DELHIVERY_TOKEN,async(url,opts)=>{
+            const r=await fetch(url,opts);
+            if(!r.ok || !r.headers.get("content-type")?.includes("json"))throw Error("HTTP "+r.status);
+            return r;
+          }).service({pin:"122003",payment_mode:"Prepaid"});service="ok";}catch(e){service=e instanceof Hold?"unserviceable":diagnostic(e);}
         }
         return reply({localId,databaseConnected,service,problem:identityStatus.problem});
       }
