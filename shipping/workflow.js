@@ -1,5 +1,4 @@
 import { Hold, manifest, applyScan, pickupSlot } from "./carrier.js";
-import { randomUUID } from "node:crypto";
 
 export const read = async (ref) => (await ref.get()).val();
 export async function manager(db, auth) {
@@ -142,7 +141,7 @@ export async function pickups(db, api, c, now) {
   if (!rows) return;
   const keys = Object.keys(rows),
     slot = pickupSlot(now, c.time),
-    nonce = randomUUID();
+    nonce = crypto.randomUUID();
   const acquired = await gate.transaction((v) =>
     v ? undefined : { nonce, keys, slot, at: now },
   );

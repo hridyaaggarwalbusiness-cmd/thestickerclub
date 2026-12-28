@@ -1,5 +1,5 @@
 {
-  "name": "sticker-club-shipping",
+  "name": "stickiverse-shipping",
   "main": "worker.js",
   "compatibility_date": "2026-01-01",
   "compatibility_flags": ["nodejs_compat"],

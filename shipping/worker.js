@@ -1,4 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
 import { createRemoteJWKSet, jwtVerify } from "jose";
 import { database } from "./database.js";
 import { carrier, settings, awbPattern, Hold } from "./carrier.js";
@@ -51,6 +50,15 @@ async function authenticate(req, env) {
   return { uid: payload.sub, token: payload };
 }
 async function action(db, env, uid, { action, key }) {
+  if (action === "check") {
+    if (!env.DELHIVERY_TOKEN)
+      throw new Hold("No courier credential configured.");
+    await carrier(env.DELHIVERY_TOKEN).service({
+      pin: "122003",
+      payment_mode: "Prepaid",
+    });
+    return { serviceable: true };
+  }
   if (!enabled(env)) throw new Hold("Live shipping is disabled.");
   if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
     throw new Hold("Invalid order.");
@@ -69,13 +77,13 @@ async function action(db, env, uid, { action, key }) {
   throw new Hold("Unknown action.");
 }
 async function webhook(req, env) {
-  const expected = Buffer.from("Bearer " + env.DELHIVERY_WEBHOOK),
-    sent = Buffer.from(req.headers.get("Authorization") || "");
+  const expected = new TextEncoder().encode("Bearer " + env.DELHIVERY_WEBHOOK),
+    sent = new TextEncoder().encode(req.headers.get("Authorization") || "");
   if (
     !enabled(env) ||
     expected.length < 39 ||
     expected.length !== sent.length ||
-    !timingSafeEqual(expected, sent)
+    !crypto.subtle.timingSafeEqual(expected, sent)
   )
     return reply({}, 403);
   const awb = String((await req.json())?.Shipment?.AWB || "");
@@ -99,6 +107,11 @@ async function webhook(req, env) {
 export default {
   async fetch(req, env) {
     try {
+      if (req.method === "GET" && new URL(req.url).pathname === "/")
+        return reply({
+          service: "Stickiverse Shipping",
+          shippingEnabled: enabled(env),
+        });
       if (req.method === "OPTIONS") return new Response(null, { headers });
       if (
         req.method !== "POST" ||

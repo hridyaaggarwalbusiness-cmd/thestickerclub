@@ -305,10 +305,16 @@ export function carrier(token, request = fetch) {
         signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw Error("Label unavailable");
-      const bytes = Buffer.from(await response.arrayBuffer());
-      if (bytes.length > 4000000 || bytes.subarray(0, 5).toString() !== "%PDF-")
+      const bytes = new Uint8Array(await response.arrayBuffer());
+      if (
+        bytes.length > 4000000 ||
+        new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-"
+      )
         throw Error("Invalid label");
-      return bytes.toString("base64");
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 16384)
+        binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      return btoa(binary);
     },
   };
 }

@@ -1,3 +1,6 @@
+import { timingSafeEqual } from "node:crypto";
+// Cloudflare exposes this extension on SubtleCrypto.
+crypto.subtle.timingSafeEqual ??= timingSafeEqual;
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
@@ -43,4 +46,15 @@ test("untrusted requests fail before provider or database access", async () => {
     400,
   );
   await worker.scheduled({ scheduledTime: 0 }, { SHIPPING_ENABLED: "false" });
+});
+
+test("status works before Firebase setup and never returns the token", async () => {
+  const res = await worker.fetch(new Request("https://example.invalid/"), {
+    SHIPPING_ENABLED: "false",
+    DELHIVERY_TOKEN: "fake",
+  });
+  assert.deepEqual(await res.json(), {
+    service: "Stickiverse Shipping",
+    shippingEnabled: false,
+  });
 });
