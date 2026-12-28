@@ -546,14 +546,13 @@ export async function privateAction(body) {
   });
   const user = auth.currentUser;
   if (!user) throw Error("Sign in again.");
-  const origin = new URL(import.meta.env.VITE_SHIPPING_ORIGIN);
-  if (origin.protocol !== "https:" || !origin.hostname.endsWith(".workers.dev"))
-    throw Error("Check shipping configuration.");
+  // Only this deployment may receive manager identity and App Check tokens.
+  const origin = "https://stickiverse-shipping.stickiverse25.workers.dev";
   const [id, attestation] = await Promise.all([
     user.getIdToken(),
     getToken(check),
   ]);
-  const res = await fetch(origin.origin + "/admin", {
+  const res = await fetch(origin + "/admin", {
     method: "POST",
     redirect: "error",
     cache: "no-store",

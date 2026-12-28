@@ -2177,7 +2177,17 @@ function ShippingPanel({ o, busy }) {
     setWaiting(true);
     setMessage("");
     try {
-      const result = await privateAction({ action, key: o.key });
+      const result = await privateAction(
+        action === "check" ? { action } : { action, key: o.key },
+      );
+      if (action === "check") {
+        setMessage(
+          result.serviceable
+            ? "Delhivery confirmed prepaid service for PIN 122003. No shipment created."
+            : "Unable to confirm service.",
+        );
+        return;
+      }
       if (result.pdf)
         downloadFile(
           new Blob(
@@ -2202,6 +2212,15 @@ function ShippingPanel({ o, busy }) {
   return (
     <div className="piece noPrint">
       <h3>Delhivery One</h3>
+      {shippingReady && (
+        <button
+          type="button"
+          disabled={busy || waiting}
+          onClick={() => send("check")}
+        >
+          Check Delhivery connection
+        </button>
+      )}
       {s ? (
         <>
           <p role="status">

@@ -26,7 +26,6 @@ jobs:
       - run: npm run check
       - run: npm run build:firebase
         env:
-          VITE_SHIPPING_ORIGIN: ${{ vars.VITE_SHIPPING_ORIGIN }}
           VITE_APP_CHECK_SITE_KEY: ${{ vars.VITE_APP_CHECK_SITE_KEY }}
       - uses: google-github-actions/auth@v3
         with:
