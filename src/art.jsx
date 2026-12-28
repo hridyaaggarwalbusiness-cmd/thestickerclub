@@ -5,11 +5,9 @@ import { ArrowRight, Tags } from "lucide-react";
 export const shop = (t) => "#/shop/" + encodeURIComponent(t || "");
 export function Logo() {
   return (
-    <a className="logo" href="#/" aria-label="The Sticker Club home">
+    <a className="logo" href="#/" aria-label="Stickiverse home">
       <img src="/mark.svg" alt="" />
-      <span>
-        <small>The</small> Sticker Club
-      </span>
+      <span>Stickiverse</span>
     </a>
   );
 }

@@ -420,7 +420,7 @@ function ClubOffer() {
   if (!c) return null;
   return (
     <aside className="clubOffer">
-      <Artwork src="/club-box.webp" alt="" loading="lazy" />
+      <Artwork src="/mark.svg" alt="" loading="lazy" />
       <div>
         <h3>
           Get <em>{amount} off</em>
@@ -1284,8 +1284,8 @@ function Checkout() {
                     <a
                       download={
                         upi.qr.startsWith("data:image/jpeg")
-                          ? "sticker-club-upi.jpg"
-                          : "sticker-club-upi.webp"
+                          ? "stickiverse-upi.jpg"
+                          : "stickiverse-upi.webp"
                       }
                       className="textlink"
                       href={upi.qr}
@@ -1515,7 +1515,7 @@ function SignInPrompt({ page }) {
     support = page === "contact";
   return (
     <section className="loginPrompt box">
-      <img src="/mark.svg" alt="The Sticker Club" width="74" />
+      <img src="/mark.svg" alt="Stickiverse" width="74" />
       <h2>
         {checkout
           ? "Sign in to check out"
@@ -1833,7 +1833,7 @@ function Information({ page }) {
     return (
       <div className="page wrap split about">
         <div>
-          <h1>About The Sticker Club</h1>
+          <h1>About Stickiverse</h1>
           <p>
             We make vinyl stickers for the everyday things you carry. A koi for
             your sketchbook. A tiny astronaut for your water bottle. A cat in
@@ -2040,7 +2040,7 @@ function Footer() {
           </div>
         </div>
         <small className="wrap">
-          © {new Date().getFullYear()} The Sticker Club. All rights reserved.
+          © {new Date().getFullYear()} Stickiverse. All rights reserved.
         </small>
       </footer>
     </>
@@ -2232,7 +2232,7 @@ function App({ customer, loginButton }) {
         ? find(slug)?.name
         : slug ||
           page.charAt(0).toUpperCase() + page.slice(1) ||
-          "Premium Vinyl Stickers") + " | The Sticker Club";
+          "Premium Vinyl Stickers") + " | Stickiverse";
   }, [hash, revision]);
   function add(
     id,

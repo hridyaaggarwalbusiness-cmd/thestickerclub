@@ -124,11 +124,11 @@ export default function CustomerGate({ children }) {
         <Star />
       </div>
       <section>
-        <img className="seal" src="/mark.svg" alt="The Sticker Club" />
+        <img className="seal" src="/mark.svg" alt="Stickiverse" />
         <h1>
           Welcome to
           <br />
-          <em>The Sticker Club.</em>
+          <em>Stickiverse.</em>
         </h1>
         {!session ? (
           error ? (
