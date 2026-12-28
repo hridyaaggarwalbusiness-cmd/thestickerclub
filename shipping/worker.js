@@ -1,7 +1,13 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 export { ShippingIdentity } from "./identity.js";
 import { database } from "./database.js";
-import { carrier, settings, awbPattern, Hold } from "./carrier.js";
+import {
+  carrier,
+  confirmedRoute,
+  settings,
+  awbPattern,
+  Hold,
+} from "./carrier.js";
 import { start, quota, manager, pickups, poll, read } from "./workflow.js";
 const project = "stickkerclub",
   number = "252333858621";
@@ -23,7 +29,9 @@ const headers = {
 };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
 const enabled = (env) =>
-  env.SHIPPING_ENABLED === "true" && !!env.DELHIVERY_TOKEN;
+  env.SHIPPING_ENABLED === "true" &&
+  !!env.DELHIVERY_TOKEN &&
+  confirmedRoute(env);
 
 async function authenticate(req, env) {
   const { payload } = await jwtVerify(

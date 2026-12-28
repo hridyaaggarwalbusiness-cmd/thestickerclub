@@ -1,4 +1,11 @@
-import { Hold, manifest, applyScan, pickupSlot } from "./carrier.js";
+import {
+  Hold,
+  channel,
+  flyer,
+  manifest,
+  applyScan,
+  pickupSlot,
+} from "./carrier.js";
 
 export const read = async (ref) => (await ref.get()).val();
 export async function manager(db, auth) {
@@ -47,6 +54,8 @@ export async function start(db, api, c, key, uid) {
   try {
     await audit.set({
       action: "book",
+      channel,
+      packaging: flyer,
       key,
       uid,
       at: now,
@@ -59,6 +68,7 @@ export async function start(db, api, c, key, uid) {
       ["orders/" + key + "/receipt/carrier"]: "Delhivery",
       ["orders/" + key + "/receipt/shipment"]: {
         state: "Booked",
+        channel,
         pickup: "queued",
         updated: at,
         due: at,
@@ -139,6 +149,13 @@ export async function pickups(db, api, c, now) {
       .limitToFirst(8),
   );
   if (!rows) return;
+  if (
+    c.channel !== channel ||
+    Object.values(rows).some(
+      (row) => row.receipt?.shipment?.channel !== channel,
+    )
+  )
+    throw new Hold("Check shipment channel before pickup.");
   const keys = Object.keys(rows),
     slot = pickupSlot(now, c.time),
     nonce = crypto.randomUUID();

@@ -2,17 +2,57 @@ import { calculate } from "./bill.js";
 
 export class Hold extends Error {}
 export const awbPattern = /^\d{8,24}$/;
+export const channel = "Cheekyverse";
+export const flyer = Object.freeze({
+  type: "Flyer",
+  length: 20,
+  width: 15,
+  height: 1,
+});
+
+// The B2C API accepts a warehouse name but does not document a channel
+// selector. Only use a client/warehouse mapping confirmed by Delhivery.
+export function confirmedRoute(env) {
+  let route;
+  try {
+    route = JSON.parse(env.CONFIRMED_ROUTE);
+  } catch {
+    return false;
+  }
+  return (
+    route?.channel === channel &&
+    !!env.WAREHOUSE?.trim() &&
+    !!env.CLIENT?.trim() &&
+    route.warehouse === env.WAREHOUSE &&
+    route.client === env.CLIENT
+  );
+}
+
+export function stickerDescription(items) {
+  const lines = items.map((i) => {
+    if (
+      !/^[a-z][a-z0-9_-]{1,48}$/.test(i.id) ||
+      !Number.isFinite(i.size) ||
+      i.size <= 0
+    )
+      throw new Hold("Check the sticker ID and size before booking.");
+    // Use the saved variant key, including the size, even after a rename.
+    const sku = i.id + "-" + String(i.size).replace(".", "_");
+    return sku + " x" + i.qty;
+  });
+  return "Stickers " + lines.join(", ");
+}
+
 export function settings(env) {
+  if (!confirmedRoute(env))
+    throw new Hold(
+      "Delhivery must confirm the Cheekyverse channel and warehouse first.",
+    );
   const { WAREHOUSE, CLIENT, HSN, GSTIN, PICKUP_IST, MODE } = env;
   const defaults = env.USE_CARRIER_DEFAULTS === "true";
-  const sizes = [
-    "PACK_GRAMS",
-    "ITEM_GRAMS",
-    "LENGTH_CM",
-    "WIDTH_CM",
-    "HEIGHT_CM",
-    "MAX_ITEMS",
-  ].map((k) => Number(env[k]));
+  const sizes = ["PACK_GRAMS", "ITEM_GRAMS", "MAX_ITEMS"].map((k) =>
+    Number(env[k]),
+  );
   if (
     !WAREHOUSE?.trim() ||
     !CLIENT?.trim() ||
@@ -24,7 +64,7 @@ export function settings(env) {
         sizes.some((n) => !Number.isFinite(n) || n <= 0)))
   )
     throw new Hold("Complete the shipping configuration first.");
-  const [pack, unit, length, width, height, max] = sizes;
+  const [pack, unit, max] = sizes;
   return {
     defaults,
     warehouse: WAREHOUSE,
@@ -35,9 +75,8 @@ export function settings(env) {
     mode: MODE,
     pack,
     unit,
-    length,
-    width,
-    height,
+    channel,
+    supplyDimensions: !defaults || env.REQUIRE_DIMENSIONS === "true",
     max,
     cod: env.COD_ENABLED === "true",
   };
@@ -62,6 +101,8 @@ export function manifest(
   key,
   c,
 ) {
+  if (c.channel !== channel)
+    throw new Hold("Only Cheekyverse shipments are supported.");
   if (!eligible(r))
     throw new Hold(
       "Refresh the order and check shipment or cancellation status.",
@@ -128,17 +169,22 @@ export function manifest(
         payment_mode: prepaid ? "Prepaid" : "COD",
         cod_amount: prepaid ? 0 : total,
         total_amount: total,
-        products_desc: "Stickers",
+        products_desc: stickerDescription(items),
         quantity: qty,
         ...(c.defaults
           ? {}
           : {
               weight: Math.ceil(c.pack + c.unit * qty),
-              shipment_length: c.length,
-              shipment_width: c.width,
-              shipment_height: c.height,
+
               shipping_mode: c.mode,
             }),
+        ...(c.supplyDimensions
+          ? {
+              shipment_length: flyer.length,
+              shipment_width: flyer.width,
+              shipment_height: flyer.height,
+            }
+          : {}),
         hsn_code: c.hsn,
         ...(c.gstin ? { seller_gst_tin: c.gstin } : {}),
       },

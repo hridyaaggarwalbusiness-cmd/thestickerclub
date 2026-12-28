@@ -225,6 +225,7 @@ try {
       ns,
     );
     const config = {
+      channel: "Cheekyverse",
       warehouse: "Desk",
       client: "Club",
       cod: true,

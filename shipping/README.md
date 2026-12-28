@@ -2,6 +2,12 @@
 
 The storefront and admin site stay on Firebase Hosting. The shipping backend runs on a separate Cloudflare Worker. Firebase Spark cannot deploy Cloud Functions. The Worker uses HTTPS and the existing Realtime Database. Only the backend sends customer details to Delhivery. This integration covers one domestic parcel per order from a single warehouse.
 
+## Cheekyverse orders
+
+Only Cheekyverse is permitted. The [Delhivery B2C order API](https://one.delhivery.com/developer-portal/document/b2c/detail/order-creation) documents the case-sensitive pickup warehouse. It does not list a sales-channel selector, a separate SKU field or a Flyer enum. Before setting CONFIRMED_ROUTE, get confirmation that the specific token, client and warehouse route API bookings exclusively to Cheekyverse. If another endpoint or channel ID is required, keep booking disabled. Reconfirm after any credential or account change. A matching local configuration is an operator assertion, not a carrier-side check.
+
+Shipment references use the exact website order ID. products_desc carries each saved sticker ID and size with its quantity. Decimal points become underscores as in checkout. Flyer is recorded in the private audit. The optional plastic packaging flag is omitted because material is unspecified.
+
 ## Activation
 
 1. Confirm the Delhivery One developer portal supports domestic API manifestation, pickup requests and tracking for this account. Confirm the exact client name, warehouse name, pickup slot, COD approval and whether API shipments inherit the saved dimensions, weight, mode and tax profile. The dashboard and API may have different defaults. Check the current label response and webhook headers. Do not place a production order to test connectivity.
@@ -13,11 +19,13 @@ The storefront and admin site stay on Firebase Hosting. The shipping backend run
 |---|---|
 | DELHIVERY_TOKEN | Production provider token, entered privately |
 | DELHIVERY_WEBHOOK | Separate random 32-byte secret, hex encoded, for optional push |
+| CONFIRMED_ROUTE | JSON object containing channel (exactly Cheekyverse), warehouse and client after verification. No fallback. |
 | WAREHOUSE, CLIENT | Exact case-sensitive Delhivery names |
 | PICKUP_IST | Pickup time as HH:mm in 24-hour Indian time |
 | USE_CARRIER_DEFAULTS | Set to true only after confirming carrier API defaults |
 | HSN, GSTIN | Business tax values as required for this account |
-| PACK_GRAMS, ITEM_GRAMS, LENGTH_CM, WIDTH_CM, HEIGHT_CM, MAX_ITEMS, MODE | Required without defaults. Enter packing material weight, per-sticker weight, parcel dimensions, capacity and Surface or Express. Explicit mode also requires HSN. |
+| REQUIRE_DIMENSIONS | Set to true if the default profile needs explicit flyer dimensions (20 × 15 × 1 cm). |
+| PACK_GRAMS, ITEM_GRAMS, MAX_ITEMS, MODE | Required without defaults. Enter packing material weight, per-sticker weight, capacity and Surface or Express. Explicit mode also requires HSN. |
 
 5. After merge and review, use the existing manual Hosting workflow. The approved Worker URL is pinned in src/firebase.js. Use Check Delhivery connection for a read-only prepaid PIN lookup before booking. Check existing admin access, report downloads and customer history. The button remains disabled while the Worker reports that shipping is off. Protected reports work independently after deploying rules and hosting.
 6. Validate the current API contract with synthetic data in Delhivery's own test environment before activating. The included Worker targets production only. Verify the upstream token, serviceability flags, label format, package details, prepaid value, COD amount, pickup availability and slot policy. For optional push, ask Delhivery to send POST requests to the Worker path `/hook` with Authorization Bearer plus the separate webhook secret and the AWB in Shipment.AWB. If custom authorization is unsupported leave push disconnected. Scheduled tracking works independently.

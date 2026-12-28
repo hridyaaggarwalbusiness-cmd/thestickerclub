@@ -16,13 +16,19 @@ import {
 } from "@zip.js/zip.js";
 import { encryptedReport } from "../src/workbook.js";
 
-const cfg = settings({
+const env = {
+  CONFIRMED_ROUTE: JSON.stringify({
+    channel: "Cheekyverse",
+    client: "Club",
+    warehouse: "Desk",
+  }),
   WAREHOUSE: "Desk",
   CLIENT: "Club",
   USE_CARRIER_DEFAULTS: "true",
   COD_ENABLED: "true",
   PICKUP_IST: "14:00",
-});
+};
+const cfg = settings(env);
 const receipt = {
   id: "ST-" + "A".repeat(32),
   status: "Confirmed",
@@ -34,7 +40,7 @@ const receipt = {
     minimum: 0,
     codFee: 19,
   },
-  items: { a: { qty: 2, unit: 50 } },
+  items: { a: { id: "cat", size: 7, qty: 2, unit: 50 } },
 };
 const shipping = {
   name: "Test",
@@ -172,4 +178,42 @@ test("Excel ZIP rejects incorrect password, masks private data and encodes formu
   assert(!/private name|9999999999|<f>/.test(xml));
   assert(xml.includes("=1+2 &amp; &lt;f&gt;"));
   assert(xml.includes("<v>123</v>"));
+});
+
+test("only the confirmed Cheekyverse mapping can enable booking", () => {
+  for (const change of [
+    { WAREHOUSE: "Cheekyverse" },
+    { CLIENT: "Other" },
+    { CONFIRMED_ROUTE: undefined },
+    { CONFIRMED_ROUTE: env.CONFIRMED_ROUTE.replace("Cheekyverse", "Other") },
+  ])
+    assert.throws(() => settings({ ...env, ...change }), /Cheekyverse/);
+  assert.throws(() =>
+    manifest(order, {}, null, "key", { ...cfg, channel: "Other" }),
+  );
+});
+test("keeps reference, SKU quantities and address and only supplies requested flyer dimensions", () => {
+  const row = structuredClone(order);
+  row.receipt.items.b = { id: "cat", size: 12.5, unit: 60, qty: 3 };
+  const payload = manifest(row, {}, null, "key", cfg);
+  assert.equal(payload.pickup_location.name, "Desk");
+  const s = payload.shipments[0];
+  assert.equal(s.order, receipt.id);
+  assert.equal(s.add, shipping.address);
+  assert.equal(s.products_desc, "Stickers cat-7 x2, cat-12_5 x3");
+  assert.equal(s.quantity, 5);
+  assert.equal(s.payment_mode, "COD");
+  assert(!("shipment_width" in s));
+  const f = manifest(
+    row,
+    {},
+    null,
+    "key",
+    settings({ ...env, REQUIRE_DIMENSIONS: "true" }),
+  ).shipments[0];
+  assert.deepEqual(
+    [f.shipment_length, f.shipment_width, f.shipment_height],
+    [20, 15, 1],
+  );
+  assert(!("weight" in f));
 });

@@ -24,6 +24,13 @@ test("untrusted requests fail before provider or database access", async () => {
   );
   const env = {
     SHIPPING_ENABLED: "true",
+    CLIENT: "Club",
+    WAREHOUSE: "Desk",
+    CONFIRMED_ROUTE: JSON.stringify({
+      channel: "Cheekyverse",
+      client: "Club",
+      warehouse: "Desk",
+    }),
     DELHIVERY_TOKEN: "fake",
     DELHIVERY_WEBHOOK: "a".repeat(40),
   };
@@ -63,6 +70,7 @@ test("shipping stays disabled when the switch or credential is missing", async (
   for (const env of [
     { DELHIVERY_TOKEN: "fake" },
     { SHIPPING_ENABLED: "true" },
+    { SHIPPING_ENABLED: "true", DELHIVERY_TOKEN: "fake" },
   ]) {
     const response = await worker.fetch(
       new Request("https://example.invalid/"),
