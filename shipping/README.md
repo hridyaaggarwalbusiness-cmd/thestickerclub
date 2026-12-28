@@ -2,9 +2,9 @@
 
 The storefront and admin site stay on Firebase Hosting. The shipping backend runs on a separate Cloudflare Worker. Firebase Spark cannot deploy Cloud Functions. The Worker uses HTTPS and the existing Realtime Database. Only the backend sends customer details to Delhivery. This integration covers one domestic parcel per order from a single warehouse.
 
-## Cheekyverse orders
+## stickiverse orders
 
-Only Cheekyverse is permitted. The [Delhivery B2C order API](https://one.delhivery.com/developer-portal/document/b2c/detail/order-creation) documents the case-sensitive pickup warehouse. It does not list a sales-channel selector, a separate SKU field or a Flyer enum. Before setting CONFIRMED_ROUTE, get confirmation that the specific token, client and warehouse route API bookings exclusively to Cheekyverse. If another endpoint or channel ID is required, keep booking disabled. Reconfirm after any credential or account change. A matching local configuration is an operator assertion, not a carrier-side check.
+Only stickiverse is permitted. The [Delhivery B2C order API](https://one.delhivery.com/developer-portal/document/b2c/detail/order-creation) documents the case-sensitive pickup warehouse. It does not list a sales-channel selector, a separate SKU field or a Flyer enum. Before setting CONFIRMED_ROUTE, get confirmation that the specific token, client and warehouse route API bookings exclusively to stickiverse. If another endpoint or channel ID is required, keep booking disabled. Reconfirm after any credential or account change. A matching local configuration is an operator assertion, not a carrier-side check.
 
 Shipment references use the exact website order ID. products_desc carries each saved sticker ID and size with its quantity. Decimal points become underscores as in checkout. Flyer is recorded in the private audit. The optional plastic packaging flag is omitted because material is unspecified.
 
@@ -19,7 +19,7 @@ Shipment references use the exact website order ID. products_desc carries each s
 |---|---|
 | DELHIVERY_TOKEN | Production provider token, entered privately |
 | DELHIVERY_WEBHOOK | Separate random 32-byte secret, hex encoded, for optional push |
-| CONFIRMED_ROUTE | JSON object containing channel (exactly Cheekyverse), warehouse and client after verification. No fallback. |
+| CONFIRMED_ROUTE | JSON object containing channel (exactly stickiverse), warehouse and client after verification. No fallback. |
 | WAREHOUSE, CLIENT | Exact case-sensitive Delhivery names |
 | PICKUP_IST | Pickup time as HH:mm in 24-hour Indian time |
 | USE_CARRIER_DEFAULTS | Set to true only after confirming carrier API defaults |

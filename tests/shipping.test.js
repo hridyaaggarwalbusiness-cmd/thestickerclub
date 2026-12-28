@@ -18,7 +18,7 @@ import { encryptedReport } from "../src/workbook.js";
 
 const env = {
   CONFIRMED_ROUTE: JSON.stringify({
-    channel: "Cheekyverse",
+    channel: "stickiverse",
     client: "Club",
     warehouse: "Desk",
   }),
@@ -180,14 +180,20 @@ test("Excel ZIP rejects incorrect password, masks private data and encodes formu
   assert(xml.includes("<v>123</v>"));
 });
 
-test("only the confirmed Cheekyverse mapping can enable booking", () => {
+test("only the confirmed stickiverse mapping can enable booking", () => {
   for (const change of [
-    { WAREHOUSE: "Cheekyverse" },
+    { WAREHOUSE: "stickiverse" },
     { CLIENT: "Other" },
     { CONFIRMED_ROUTE: undefined },
-    { CONFIRMED_ROUTE: env.CONFIRMED_ROUTE.replace("Cheekyverse", "Other") },
+    { CONFIRMED_ROUTE: env.CONFIRMED_ROUTE.replace("stickiverse", "Other") },
+    {
+      CONFIRMED_ROUTE: env.CONFIRMED_ROUTE.replace(
+        "stickiverse",
+        "Stickiverse",
+      ),
+    },
   ])
-    assert.throws(() => settings({ ...env, ...change }), /Cheekyverse/);
+    assert.throws(() => settings({ ...env, ...change }), /stickiverse/);
   assert.throws(() =>
     manifest(order, {}, null, "key", { ...cfg, channel: "Other" }),
   );

@@ -27,7 +27,7 @@ test("untrusted requests fail before provider or database access", async () => {
     CLIENT: "Club",
     WAREHOUSE: "Desk",
     CONFIRMED_ROUTE: JSON.stringify({
-      channel: "Cheekyverse",
+      channel: "stickiverse",
       client: "Club",
       warehouse: "Desk",
     }),
