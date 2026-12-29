@@ -1,15 +1,10 @@
+import { flyer, seller } from "./parcel.js";
+export { flyer };
 import { calculate } from "./bill.js";
 
 export class Hold extends Error {}
 export const awbPattern = /^\d{8,24}$/;
 export const channel = "stickiverse";
-export const flyer = Object.freeze({
-  type: "Flyer",
-  length: 20,
-  width: 15,
-  height: 1,
-});
-
 // The B2C API accepts a warehouse name but does not document a channel
 // selector. Only use a client/warehouse mapping confirmed by Delhivery.
 export function confirmedRoute(env) {
@@ -51,27 +46,19 @@ export function settings(env) {
   const { WAREHOUSE, CLIENT, HSN, GSTIN, PICKUP_IST, MODE } = env;
   const autoPickup = env.AUTO_PICKUP === "true";
   const pilot = env.PILOT_ORDER_ID;
-  const defaults = env.USE_CARRIER_DEFAULTS === "true";
-  const sizes = ["PACK_GRAMS", "ITEM_GRAMS", "MAX_ITEMS"].map((k) =>
-    Number(env[k]),
-  );
+  const max = env.MAX_ITEMS == null ? undefined : Number(env.MAX_ITEMS);
   if (
-    !WAREHOUSE?.trim() ||
-    !CLIENT?.trim() ||
-    (!defaults && !/^\d{4,8}$/.test(HSN || "")) ||
+    (MODE != null && MODE !== flyer.mode) ||
+    (max != null && (!Number.isSafeInteger(max) || max < 1)) ||
+    (HSN && !/^\d{4,8}$/.test(HSN)) ||
     (GSTIN && !/^[A-Z0-9]{15}$/.test(GSTIN)) ||
     (pilot !== undefined && !/^ST-[A-F0-9]{32}$/.test(pilot)) ||
     (env.AUTO_PICKUP !== undefined &&
       !["true", "false"].includes(env.AUTO_PICKUP)) ||
-    (!autoPickup && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(PICKUP_IST || "")) ||
-    (!defaults &&
-      (!["Surface", "Express"].includes(MODE) ||
-        sizes.some((n) => !Number.isFinite(n) || n <= 0)))
+    (!autoPickup && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(PICKUP_IST || ""))
   )
     throw new Hold("Complete the shipping configuration first.");
-  const [pack, unit, max] = sizes;
   return {
-    defaults,
     warehouse: WAREHOUSE,
     client: CLIENT,
     hsn: HSN,
@@ -79,11 +66,7 @@ export function settings(env) {
     time: PICKUP_IST,
     autoPickup,
     pilot,
-    mode: MODE,
-    pack,
-    unit,
     channel,
-    supplyDimensions: !defaults || env.REQUIRE_DIMENSIONS === "true",
     max,
     cod: env.COD_ENABLED === "true",
   };
@@ -137,7 +120,7 @@ export function manifest(
     (prepaid ? t.codFee != null : t.codFee !== 19) ||
     !items.length ||
     items.length > 100 ||
-    (!c.defaults && qty > c.max) ||
+    (c.max != null && qty > c.max) ||
     items.some(
       (i) =>
         !Number.isInteger(i.qty) ||
@@ -180,21 +163,13 @@ export function manifest(
         total_amount: total,
         products_desc: stickerDescription(items),
         quantity: qty,
-        ...(c.defaults
-          ? {}
-          : {
-              weight: Math.ceil(c.pack + c.unit * qty),
-
-              shipping_mode: c.mode,
-            }),
-        ...(c.supplyDimensions
-          ? {
-              shipment_length: flyer.length,
-              shipment_width: flyer.width,
-              shipment_height: flyer.height,
-            }
-          : {}),
-        hsn_code: c.hsn,
+        seller_name: seller,
+        weight: flyer.grams,
+        shipping_mode: flyer.mode,
+        shipment_length: flyer.length,
+        shipment_width: flyer.width,
+        shipment_height: flyer.height,
+        ...(c.hsn ? { hsn_code: c.hsn } : {}),
         ...(c.gstin ? { seller_gst_tin: c.gstin } : {}),
       },
     ],
@@ -314,6 +289,7 @@ export function carrier(token, request = fetch) {
       if (
         !p ||
         p.district === "NSZ" ||
+        /embargo/i.test(p.remarks || p.remark || "") ||
         p[payment_mode === "COD" ? "cod" : "pre_paid"] !== "Y"
       )
         throw new Hold("PIN code or payment mode is not serviceable.");

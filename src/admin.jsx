@@ -1,3 +1,4 @@
+import { flyer, seller } from "../shipping/parcel.js";
 import {
   shippingReady,
   shippingOrigin,
@@ -2205,6 +2206,16 @@ function ShippingPanel({ o, busy }) {
         );
         return;
       }
+      if (action === "destination") {
+        setMessage(
+          result.serviceable
+            ? "Delhivery serves this PIN for " +
+                result.paymentMode +
+                ". No shipment created."
+            : "Could not confirm service for this order.",
+        );
+        return;
+      }
       if (result.pdf)
         downloadFile(
           new Blob(
@@ -2271,7 +2282,21 @@ function ShippingPanel({ o, busy }) {
               ? "Prepaid · ₹0 to collect"
               : "COD · " + cash(o.bill.total) + " to collect"}
           </p>
+          <p>
+            {seller} · {flyer.mode} · 1 {flyer.type} · {flyer.grams} g ·{" "}
+            {flyer.length} × {flyer.width} × {flyer.height} cm
+          </p>
+          {shippingReady && (
+            <button
+              type="button"
+              disabled={busy || waiting}
+              onClick={() => send("destination")}
+            >
+              Check delivery PIN
+            </button>
+          )}
           <button
+            type="button"
             className="gold"
             disabled={
               busy ||

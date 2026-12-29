@@ -232,7 +232,6 @@ try {
       warehouse: "Desk",
       client: "Club",
       cod: true,
-      defaults: true,
       time: "15:00",
     };
     const skey = "7".repeat(64);
@@ -477,6 +476,17 @@ try {
         assert.equal(item.total_amount, 140);
         assert.equal(item.payment_mode, "Prepaid");
         assert.equal(item.cod_amount, 0);
+        assert.equal(item.shipping_mode, "Surface");
+        assert.equal(item.seller_name, "Stickiverse");
+        assert.deepEqual(
+          [
+            item.weight,
+            item.shipment_length,
+            item.shipment_width,
+            item.shipment_height,
+          ],
+          [50, 20, 15, 1],
+        );
         return Response.json({
           success: true,
           packages: [{ status: "Success", waybill: awb, refnum: item.order }],
@@ -506,7 +516,6 @@ try {
     const cfg = {
       channel: "stickiverse",
       autoPickup: true,
-      defaults: true,
       warehouse: "Desk",
       client: "Club",
       pilot: manual.receipt.id,

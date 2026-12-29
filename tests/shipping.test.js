@@ -24,7 +24,6 @@ const env = {
   }),
   WAREHOUSE: "Desk",
   CLIENT: "Club",
-  USE_CARRIER_DEFAULTS: "true",
   COD_ENABLED: "true",
   PICKUP_IST: "14:00",
 };
@@ -51,12 +50,14 @@ const shipping = {
   state: "Delhi",
 };
 const order = { receipt, shipping };
-test("COD uses frozen discount, fee once, and no guessed package details", () => {
+test("COD uses frozen discount, fee once and a single 50 g Surface flyer", () => {
   const s = manifest(order, {}, null, "key", cfg).shipments[0];
   assert.equal(s.cod_amount, 153);
   assert.equal(s.total_amount, 153);
   assert.equal(s.phone, "9999999999");
-  assert(!("weight" in s));
+  assert.equal(s.weight, 50);
+  assert.equal(s.shipping_mode, "Surface");
+  assert.equal(s.seller_name, "Stickiverse");
   assert.throws(() => manifest(order, {}, null, "key", { ...cfg, cod: false }));
   assert.throws(() =>
     manifest(
@@ -89,6 +90,8 @@ test("prepaid needs matching private bank evidence and never requests COD", () =
   assert.equal(s.cod_amount, 0);
   assert.equal(s.total_amount, 134);
   assert.equal(s.payment_mode, "Prepaid");
+  assert.equal(s.shipping_mode, "Surface");
+  assert.equal(s.weight, 50);
 });
 test("carrier requests use form encoding, private token and verified response", async () => {
   const payload = manifest(order, {}, null, "key", cfg);
@@ -198,7 +201,7 @@ test("only the confirmed stickiverse mapping can enable booking", () => {
     manifest(order, {}, null, "key", { ...cfg, channel: "Other" }),
   );
 });
-test("keeps reference, SKU quantities and address and only supplies requested flyer dimensions", () => {
+test("keeps reference, SKU quantities and address for one 20 × 15 × 1 cm flyer", () => {
   const row = structuredClone(order);
   row.receipt.items.b = { id: "cat", size: 12.5, unit: 60, qty: 3 };
   const payload = manifest(row, {}, null, "key", cfg);
@@ -209,22 +212,16 @@ test("keeps reference, SKU quantities and address and only supplies requested fl
   assert.equal(s.products_desc, "Stickers cat-7 x2, cat-12_5 x3");
   assert.equal(s.quantity, 5);
   assert.equal(s.payment_mode, "COD");
-  assert(!("shipment_width" in s));
-  const f = manifest(
-    row,
-    {},
-    null,
-    "key",
-    settings({ ...env, REQUIRE_DIMENSIONS: "true" }),
-  ).shipments[0];
+  assert.equal(payload.shipments.length, 1);
+  const f = payload.shipments[0];
   assert.deepEqual(
     [f.shipment_length, f.shipment_width, f.shipment_height],
     [20, 15, 1],
   );
-  assert(!("weight" in f));
+  assert.equal(f.weight, 50);
 });
 
-test("pilot scope, auto pickup and explicit parcel weights fail closed", () => {
+test("pilot scope and capacity limits apply even with legacy parcel settings", () => {
   const pilot = settings({
     ...env,
     AUTO_PICKUP: "true",
@@ -239,7 +236,11 @@ test("pilot scope, auto pickup and explicit parcel weights fail closed", () => {
   });
   assert.equal(pilot.autoPickup, true);
   const [item] = manifest(order, {}, null, "key", pilot).shipments;
-  assert.equal(item.weight, 11);
+  assert.equal(item.weight, 50);
+  assert.equal(item.shipping_mode, "Surface");
+  assert.throws(() => settings({ ...env, MODE: "Express" }));
+  assert.throws(() => settings({ ...env, MAX_ITEMS: "0" }));
+  assert.throws(() => settings({ ...env, HSN: "invalid" }));
   assert.equal(item.shipment_length, 20);
   assert.throws(() => settings({ ...env, PILOT_ORDER_ID: "" }));
   assert.throws(() => settings({ ...env, AUTO_PICKUP: "yes" }));
@@ -407,4 +408,53 @@ test("a pickup timeout stays under review and never automatically resubmits", as
   assert.equal(gate.review, true);
   assert.equal(shipment.pickup, "review");
   assert.equal(calls, 1);
+});
+
+test("destination check uses only the saved PIN for read-only carrier requests", async () => {
+  const { checkDestination } = await import("../shipping/workflow.js");
+  let requested = 0;
+  const api = carrier("fixture", async (url, req) => {
+    requested++;
+    assert.equal(
+      url,
+      "https://track.delhivery.com/c/api/pin-codes/json/?filter_codes=110001",
+    );
+    assert.equal(req.body, undefined);
+    assert.equal(req.method ?? "GET", "GET");
+    return Response.json({
+      delivery_codes: [
+        { postal_code: { pin: 110001, pre_paid: "Y", cod: "N" } },
+      ],
+    });
+  });
+  const row = structuredClone(order);
+  const db = {
+    ref(path) {
+      assert.equal(path, "orders/sample");
+      return { get: async () => ({ val: () => row }) };
+    },
+  };
+  await assert.rejects(checkDestination(db, api, "sample"), /not serviceable/);
+  row.receipt.upiRevision = 1;
+  assert.deepEqual(await checkDestination(db, api, "sample"), {
+    serviceable: true,
+    paymentMode: "Prepaid",
+  });
+  row.shipping.pin = "bad";
+  await assert.rejects(checkDestination(db, api, "sample"), /PIN/);
+  assert.equal(requested, 2);
+});
+
+test("an embargo overrides a positive serviceability flag", async () => {
+  const api = carrier("fixture", async () =>
+    Response.json({
+      delivery_codes: [
+        { postal_code: { pin: 110001, pre_paid: "Y", remarks: "Embargo" } },
+      ],
+    }),
+  );
+  await assert.rejects(
+    api.service({ pin: "110001", payment_mode: "Prepaid" }),
+    /not serviceable/,
+  );
 });

@@ -30,6 +30,18 @@ export async function quota(ref, limit, now = Date.now()) {
   if (!result.committed) throw new Hold("Too many requests. Wait a minute.");
 }
 
+// A manager can check an actual order even with live booking switched off.
+// Send only the saved PIN to the carrier and never act on a browser-supplied PIN.
+export async function checkDestination(db, api, key) {
+  const row = await read(db.ref("orders/" + key));
+  const pin = row?.shipping?.pin;
+  if (!row?.receipt || !/^[1-9]\d{5}$/.test(pin))
+    throw new Hold("Check the order PIN code.");
+  const payment_mode = row.receipt.upiRevision ? "Prepaid" : "COD";
+  await api.service({ pin, payment_mode });
+  return { serviceable: true, paymentMode: payment_mode };
+}
+
 export async function start(db, api, c, key, uid) {
   const order = db.ref("orders/" + key),
     receipt = order.child("receipt");
