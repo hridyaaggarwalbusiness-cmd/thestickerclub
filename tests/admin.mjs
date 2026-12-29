@@ -162,7 +162,7 @@ try {
   await shop.waitForSelector(".order");
   const id = await shop.locator(".order .row b").first().innerText();
   console.log("Manager gate, upload, coupon, rates and checkout passed");
-  await p.getByText("#" + id.slice(-8), { exact: true }).waitFor();
+  await p.getByText("#" + id, { exact: true }).waitFor();
   await p.getByText("New order from Demo Buyer", { exact: true }).waitFor();
   console.log("Matching order and notification received on open dashboard");
   await p.locator("td button").first().click();
@@ -372,9 +372,7 @@ try {
   await p.getByText("Expense trend").waitFor();
   await costCard.click();
   const expense = p.locator(".expenseRow");
-  await expense
-    .getByText("#" + freeOrder.id.slice(-8), { exact: false })
-    .waitFor();
+  await expense.getByText("#" + freeOrder.id, { exact: false }).waitFor();
   assert.equal(await expense.count(), 1);
   await expense.click();
   await panel.getByText(freeOrder.id, { exact: true }).waitFor();
@@ -395,7 +393,7 @@ try {
   await route("overview");
   await costCard.getByText("₹50", { exact: true }).waitFor();
   await p
-    .getByRole("button", { name: "#" + freeOrder.id.slice(-8) })
+    .getByRole("button", { name: "#" + freeOrder.id })
     .first()
     .click();
   await p.locator(".orderCost").click();
