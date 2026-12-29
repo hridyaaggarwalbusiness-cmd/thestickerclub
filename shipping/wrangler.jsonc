@@ -2,10 +2,37 @@
   "name": "stickiverse-shipping",
   "main": "worker.js",
   "compatibility_date": "2026-01-01",
-  "compatibility_flags": ["nodejs_compat"],
-  "observability": {"enabled": false},
-  "triggers": {"crons": ["*/5 * * * *"]},
-  "durable_objects":{"bindings":[{"name":"IDENTITY","class_name":"ShippingIdentity"}]},
-  "migrations":[{"tag":"v1","new_sqlite_classes":["ShippingIdentity"]}],
-  "vars": {"SHIPPING_ENABLED": "false", "COD_ENABLED": "false"}
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "observability": {
+    "enabled": false
+  },
+  "triggers": {
+    "crons": [
+      "*/5 * * * *"
+    ]
+  },
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "IDENTITY",
+        "class_name": "ShippingIdentity"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "ShippingIdentity"
+      ]
+    }
+  ],
+  "vars": {
+    "SHIPPING_ENABLED": "true",
+    "COD_ENABLED": "true",
+    "PICKUP_IST": "10:00",
+    "SEALED_ROUTE": "yBXCvoMh0OU+qMpNTJMAP6I57Kexuc6D87ft5meNLuOG+xzGKw0gkRvXY1FNXpPamdLtgzcYJ0Mnvz39Fu0LxyoCsl73QoGZWwZK02TriTjQuxZQGijULtXldg2xBqBIKEPncPMWDEIOdBeesNRSRmSklgSKbVYNqTTh4GNHvOu4xxlnvzhgYsVCR4az1zKGqqJHNhnPRvuFGAmI7ZHkNw11z3GNH621j/ZPt2UwW9Qmh5Eow0CUhnVi8tW0GbY2bpb19DX9Uw7Vkh44CXg58gRFPRB1h6F1lqogRvw63NmsuaBj2PX9RIBotMFj/N/rwcJmQ72O64O1Yqr4OuNraw=="
+  }
 }

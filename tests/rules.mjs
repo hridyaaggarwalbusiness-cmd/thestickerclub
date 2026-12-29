@@ -232,7 +232,7 @@ try {
       warehouse: "Desk",
       client: "Club",
       cod: true,
-      time: "15:00",
+      time: "10:00",
     };
     const skey = "7".repeat(64);
     const route = "orders/" + skey;
@@ -265,6 +265,10 @@ try {
     await pickups(backend, fake, config, Date.now());
     await pickups(backend, fake, config, Date.now());
     assert.equal(requests, 1);
+    assert.equal(
+      (await get(at(user, route))).val().shipment.pickupTime,
+      "10:00",
+    );
     assert.equal(
       (await get(at(user, route))).val().shipment.pickup,
       "scheduled",

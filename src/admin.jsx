@@ -1,4 +1,4 @@
-import { flyer, seller } from "../shipping/parcel.js";
+import { flyer, seller, pickupWindow } from "../shipping/parcel.js";
 import {
   shippingReady,
   shippingOrigin,
@@ -2261,6 +2261,9 @@ function ShippingPanel({ o, busy }) {
                 ? "needs review in Delhivery One"
                 : s.pickup}{" "}
               {s.pickupDate}
+              {s.pickup === "scheduled" &&
+                s.pickupTime === pickupWindow.time &&
+                " · Requested " + pickupWindow.label}
             </p>
           )}
           {!o.tracking && (
@@ -2286,6 +2289,7 @@ function ShippingPanel({ o, busy }) {
             {seller} · {flyer.mode} · 1 {flyer.type} · {flyer.grams} g ·{" "}
             {flyer.length} × {flyer.width} × {flyer.height} cm
           </p>
+          {shippingReady && <p>Preferred pickup · {pickupWindow.label}</p>}
           {shippingReady && (
             <button
               type="button"
@@ -2294,6 +2298,13 @@ function ShippingPanel({ o, busy }) {
             >
               Check delivery PIN
             </button>
+          )}
+          {enabled && !codBlocked && (
+            <small>
+              Start Shipment books a real parcel and requests pickup. Courier
+              charges apply. Make sure the parcel is packed and your Delhivery
+              wallet has sufficient balance.
+            </small>
           )}
           <button
             type="button"

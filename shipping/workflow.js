@@ -198,7 +198,12 @@ export async function pickups(db, api, c, now) {
     await db.ref("orders/" + key + "/receipt/shipment").transaction((s) => {
       if (s?.pickup !== "queued") return;
       return id
-        ? { ...s, pickup: "scheduled", pickupDate: slot.pickup_date }
+        ? {
+            ...s,
+            pickup: "scheduled",
+            pickupDate: slot.pickup_date,
+            pickupTime: c.time,
+          }
         : { ...s, pickup: "review" };
     });
   }

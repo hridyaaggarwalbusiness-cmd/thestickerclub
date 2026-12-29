@@ -1,5 +1,6 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 export { ShippingIdentity } from "./identity.js";
+import { deploymentRoute } from "./identity.js";
 import { database } from "./database.js";
 import { carrier, settings, awbPattern, Hold } from "./carrier.js";
 import {
@@ -32,11 +33,12 @@ const headers = {
 const reply = (data, status = 200) => Response.json(data, { status, headers });
 // Match the selected warehouse byte for byte without publishing its label.
 // This is a configuration guard. Credentials and route approval remain separate.
-async function enabled(env) {
+async function activeSettings(env) {
   if (env.SHIPPING_ENABLED !== "true" || !env.DELHIVERY_TOKEN?.trim())
     return false;
   try {
-    const { warehouse } = settings(env);
+    const config = settings(env, await deploymentRoute(env));
+    const { warehouse } = config;
     const bytes = await crypto.subtle.digest(
       "SHA-256",
       new TextEncoder().encode(warehouse),
@@ -44,10 +46,10 @@ async function enabled(env) {
     const fingerprint = Array.from(new Uint8Array(bytes), (b) =>
       b.toString(16).padStart(2, "0"),
     ).join("");
-    return (
-      fingerprint ===
+    return fingerprint ===
       "72cde7782d6be28fc014a20374fd226130000ed6fe790e09ca650515c1627900"
-    );
+      ? config
+      : false;
   } catch {
     return false;
   }
@@ -95,8 +97,9 @@ async function action(db, env, uid, { action, key }) {
     throw new Hold("No courier credential configured.");
   const api = carrier(env.DELHIVERY_TOKEN);
   if (action === "destination") return checkDestination(db, api, key);
-  if (!(await enabled(env))) throw new Hold("Live shipping is disabled.");
-  if (action === "start") return start(db, api, settings(env), key, uid);
+  const config = await activeSettings(env);
+  if (!config) throw new Hold("Live shipping is disabled.");
+  if (action === "start") return start(db, api, config, key, uid);
   if (action === "label") {
     const r = await read(db.ref("orders/" + key + "/receipt"));
     if (!r?.shipment || !awbPattern.test(r.tracking))
@@ -113,10 +116,10 @@ async function webhook(req, env) {
   const expected = new TextEncoder().encode("Bearer " + env.DELHIVERY_WEBHOOK),
     sent = new TextEncoder().encode(req.headers.get("Authorization") || "");
   if (
-    !(await enabled(env)) ||
     expected.length < 39 ||
     expected.length !== sent.length ||
-    !crypto.subtle.timingSafeEqual(expected, sent)
+    !crypto.subtle.timingSafeEqual(expected, sent) ||
+    !(await activeSettings(env))
   )
     return reply({}, 403);
   const awb = String((await req.json())?.Shipment?.AWB || "");
@@ -141,7 +144,7 @@ export default {
   async fetch(req, env) {
     try {
       if (req.method === "GET" && new URL(req.url).pathname === "/") {
-        const shippingEnabled = await enabled(env);
+        const shippingEnabled = !!(await activeSettings(env));
         return reply({
           service: "Stickiverse Shipping",
           shippingEnabled,
@@ -182,14 +185,15 @@ export default {
     }
   },
   async scheduled(event, env) {
-    if (!(await enabled(env))) return;
+    const config = await activeSettings(env);
+    if (!config) return;
     try {
       const db = await database(env),
         api = carrier(env.DELHIVERY_TOKEN),
         now = Date.now();
       // Separate batches keep each invocation below the Workers Free subrequest cap.
       if (Math.floor(event.scheduledTime / 300000) % 2 === 0)
-        return await pickups(db, api, settings(env), now);
+        return await pickups(db, api, config, now);
       const due = await read(
         db
           .ref("orders")
