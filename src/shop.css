@@ -952,7 +952,6 @@ header {
   top: 13%;
   width: 76%;
   height: 76%;
-  filter: drop-shadow(1px 2px 1px #2c1f1126) drop-shadow(2px 9px 6px #2918092a);
 }
 .cardArt .inspect:hover img {
   transform: scale(1.07) rotate(-4deg);
@@ -1033,7 +1032,7 @@ header {
   border: 1px solid var(--line);
   border-radius: 12px;
   overflow: hidden;
-  background: #f9f1e6;
+  background: #fff;
 }
 .views img {
   display: block;
