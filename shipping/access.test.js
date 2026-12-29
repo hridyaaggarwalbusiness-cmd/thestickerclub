@@ -24,6 +24,8 @@ test("untrusted requests fail before provider or database access", async () => {
   );
   const env = {
     SHIPPING_ENABLED: "true",
+    PICKUP_IST: "14:00",
+    USE_CARRIER_DEFAULTS: "true",
     CLIENT: "Club",
     WAREHOUSE: "Desk",
     CONFIRMED_ROUTE: JSON.stringify({
@@ -63,6 +65,7 @@ test("status works before Firebase setup and never returns the token", async () 
   assert.deepEqual(await res.json(), {
     service: "Stickiverse Shipping",
     shippingEnabled: false,
+    codEnabled: false,
   });
 });
 
@@ -96,4 +99,33 @@ test("installation is closed and disabled scheduler does not touch the account",
   );
   assert.equal(result.status, 403);
   await worker.scheduled({ scheduledTime: 0 }, env);
+});
+
+test("public readiness requires a full route and reports COD independently", async () => {
+  const env = {
+    SHIPPING_ENABLED: "true",
+    DELHIVERY_TOKEN: "fixture",
+    CLIENT: "Club",
+    WAREHOUSE: "Desk",
+    CONFIRMED_ROUTE: JSON.stringify({
+      channel: "stickiverse",
+      client: "Club",
+      warehouse: "Desk",
+    }),
+    USE_CARRIER_DEFAULTS: "true",
+  };
+  const read = async () =>
+    (await worker.fetch(new Request("https://example.invalid/"), env)).json();
+  assert.equal((await read()).shippingEnabled, false);
+  env.AUTO_PICKUP = "true";
+  assert.deepEqual(await read(), {
+    service: "Stickiverse Shipping",
+    shippingEnabled: true,
+    codEnabled: false,
+  });
+  env.COD_ENABLED = "true";
+  assert.equal((await read()).codEnabled, true);
+  env.PILOT_ORDER_ID = "bad";
+  assert.equal((await read()).shippingEnabled, false);
+  assert.equal((await read()).codEnabled, false);
 });

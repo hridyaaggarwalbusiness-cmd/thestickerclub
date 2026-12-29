@@ -1,13 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 export { ShippingIdentity } from "./identity.js";
 import { database } from "./database.js";
-import {
-  carrier,
-  confirmedRoute,
-  settings,
-  awbPattern,
-  Hold,
-} from "./carrier.js";
+import { carrier, settings, awbPattern, Hold } from "./carrier.js";
 import { start, quota, manager, pickups, poll, read } from "./workflow.js";
 const project = "stickkerclub",
   number = "252333858621";
@@ -28,10 +22,16 @@ const headers = {
   "Cache-Control": "no-store",
 };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
-const enabled = (env) =>
-  env.SHIPPING_ENABLED === "true" &&
-  !!env.DELHIVERY_TOKEN &&
-  confirmedRoute(env);
+function enabled(env) {
+  if (env.SHIPPING_ENABLED !== "true" || !env.DELHIVERY_TOKEN?.trim())
+    return false;
+  try {
+    settings(env);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 async function authenticate(req, env) {
   const { payload } = await jwtVerify(
@@ -121,6 +121,7 @@ export default {
         return reply({
           service: "Stickiverse Shipping",
           shippingEnabled: enabled(env),
+          codEnabled: enabled(env) && env.COD_ENABLED === "true",
         });
       if (req.method === "OPTIONS") return new Response(null, { headers });
       if (

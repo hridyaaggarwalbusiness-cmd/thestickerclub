@@ -223,3 +223,188 @@ test("keeps reference, SKU quantities and address and only supplies requested fl
   );
   assert(!("weight" in f));
 });
+
+test("pilot scope, auto pickup and explicit parcel weights fail closed", () => {
+  const pilot = settings({
+    ...env,
+    AUTO_PICKUP: "true",
+    PICKUP_IST: undefined,
+    PILOT_ORDER_ID: receipt.id,
+    USE_CARRIER_DEFAULTS: "false",
+    PACK_GRAMS: "8",
+    ITEM_GRAMS: "1.2",
+    MAX_ITEMS: "5",
+    MODE: "Surface",
+    HSN: "1234",
+  });
+  assert.equal(pilot.autoPickup, true);
+  const [item] = manifest(order, {}, null, "key", pilot).shipments;
+  assert.equal(item.weight, 11);
+  assert.equal(item.shipment_length, 20);
+  assert.throws(() => settings({ ...env, PILOT_ORDER_ID: "" }));
+  assert.throws(() => settings({ ...env, AUTO_PICKUP: "yes" }));
+  assert.throws(() =>
+    manifest(order, {}, null, "key", {
+      ...pilot,
+      pilot: "ST-" + "B".repeat(32),
+    }),
+  );
+  assert.throws(() => manifest(order, {}, null, "key", { ...pilot, max: 1 }));
+});
+
+test("label follows one carrier-supplied HTTPS link with no token, rejects malformed files", async () => {
+  const awb = "123456789012",
+    pdf = "%PDF-1.4\nfixture\n%%EOF";
+  const s3 =
+    "https://labels.s3.ap-south-1.amazonaws.com/label.pdf?signature=fixture";
+  let downloads = 0;
+  const label = (url, body = pdf, wbn = awb, status = 200) =>
+    carrier("fixture", async (input, req) => {
+      assert.equal(req.redirect, "manual");
+      if (typeof input === "string") {
+        assert.equal(req.headers.Authorization, "Token fixture");
+        assert.equal(new URL(input).searchParams.get("wbns"), awb);
+        return Response.json({ packages: [{ wbn, pdf_download_link: url }] });
+      }
+      downloads++;
+      assert.equal(req.headers, undefined);
+      assert.equal(input.href, url);
+      return new Response(body, { status });
+    }).label(awb);
+  for (const url of [s3, "https://labels.delhivery.com/file"])
+    assert.equal(atob(await label(url)), pdf);
+  for (const url of [
+    "http://labels.delhivery.com/file",
+    "https://labels.delhivery.com.invalid/file",
+    "https://s3.amazonaws.com.example.org/file",
+    "https://user@labels.delhivery.com/file",
+    "https://localhost/file",
+  ])
+    await assert.rejects(label(url));
+  await assert.rejects(label(s3, pdf, "123456789013"));
+  assert.equal(downloads, 2);
+  await assert.rejects(label(s3, "<html>"));
+  await assert.rejects(label(s3, "%PDF-1.4"));
+  await assert.rejects(label(s3, "x".repeat(4000001)));
+  await assert.rejects(label(s3, pdf, awb, 302));
+});
+
+test("one pickup request contains the warehouse, date, local slot and parcel count", async () => {
+  const slot = pickupSlot(Date.parse("2026-01-02T10:00:00+05:30"), "14:00");
+  const request = (result) =>
+    carrier("fixture", async (url, req) => {
+      assert.equal(url, "https://track.delhivery.com/fm/request/new/");
+      assert.equal(req.method, "POST");
+      assert.deepEqual(JSON.parse(req.body), {
+        pickup_date: "2026-01-02",
+        pickup_time: "14:00:00",
+        pickup_location: "Desk",
+        expected_package_count: 2,
+      });
+      return Response.json(result);
+    }).pickup(cfg, 2, slot);
+  assert.equal(await request({ pickup_id: 12345 }), "12345");
+  for (const result of [
+    {},
+    { pickup_id: 0 },
+    { success: false, pickup_id: 12345 },
+  ])
+    await assert.rejects(request(result));
+});
+
+test("mismatched or ambiguous bookings never supply a waybill", async () => {
+  const pkg = {
+    status: "Success",
+    waybill: "123456789012",
+    refnum: receipt.id,
+  };
+  for (const packages of [
+    [{ ...pkg, refnum: "OTHER" }],
+    [pkg, pkg],
+    [{ ...pkg, waybill: 12345678901234567890 }],
+    [],
+  ]) {
+    await assert.rejects(
+      carrier("fixture", async () =>
+        Response.json({ success: true, packages }),
+      ).book(manifest(order, {}, null, "key", cfg)),
+    );
+  }
+});
+
+test("return and cancellation stop polling, future scans are ignored", () => {
+  const at = Date.parse("2026-01-01T12:00:00Z");
+  for (const [StatusType, Status, name] of [
+    ["DL", "RTO", "Returned"],
+    ["CN", "Cancelled", "Cancelled"],
+  ]) {
+    const r = { ...receipt, shipment: { pickup: "scheduled", due: at } };
+    const shipment = {
+      AWB: "123",
+      Status: {
+        StatusType,
+        Status,
+        StatusDateTime: new Date(at).toISOString(),
+      },
+    };
+    assert.equal(scan(shipment, "123", at - 600000), undefined);
+    applyScan(r, scan(shipment, "123", at), at);
+    assert.equal(r.status, name);
+    assert.equal(r.shipment.terminal, true);
+    assert(!r.shipment.due && !r.shipment.pickup);
+  }
+});
+
+test("a pickup timeout stays under review and never automatically resubmits", async () => {
+  const { pickups } = await import("../shipping/workflow.js");
+  const shipment = { channel: "stickiverse", pickup: "queued" };
+  let gate = null,
+    calls = 0;
+  const snapshot = (v) => ({ val: () => v });
+  const db = {
+    ref(name) {
+      if (name === "shippingPickup")
+        return {
+          get: async () => snapshot(gate),
+          transaction: async (fn) => {
+            gate = fn(gate);
+            return { committed: true };
+          },
+          child: (field) => ({
+            set: async (value) => {
+              gate[field] = value;
+            },
+          }),
+        };
+      if (name === "orders")
+        return {
+          orderByChild() {
+            return this;
+          },
+          equalTo() {
+            return this;
+          },
+          limitToFirst() {
+            return this;
+          },
+          get: async () => snapshot({ order: { receipt: { shipment } } }),
+        };
+      if (name === "shippingAudit")
+        return { push: () => ({ set: async () => {} }) };
+      assert.equal(name, "orders/order/receipt/shipment");
+      return {
+        transaction: async (fn) => Object.assign(shipment, fn(shipment)),
+      };
+    },
+  };
+  const api = {
+    pickup: async () => {
+      calls++;
+      throw Error("timeout");
+    },
+  };
+  for (let n = 0; n < 2; n++) await pickups(db, api, cfg, Date.now());
+  assert.equal(gate.review, true);
+  assert.equal(shipment.pickup, "review");
+  assert.equal(calls, 1);
+});

@@ -49,6 +49,8 @@ export function settings(env) {
       "Delhivery must confirm the stickiverse channel and warehouse first.",
     );
   const { WAREHOUSE, CLIENT, HSN, GSTIN, PICKUP_IST, MODE } = env;
+  const autoPickup = env.AUTO_PICKUP === "true";
+  const pilot = env.PILOT_ORDER_ID;
   const defaults = env.USE_CARRIER_DEFAULTS === "true";
   const sizes = ["PACK_GRAMS", "ITEM_GRAMS", "MAX_ITEMS"].map((k) =>
     Number(env[k]),
@@ -58,7 +60,10 @@ export function settings(env) {
     !CLIENT?.trim() ||
     (!defaults && !/^\d{4,8}$/.test(HSN || "")) ||
     (GSTIN && !/^[A-Z0-9]{15}$/.test(GSTIN)) ||
-    !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(PICKUP_IST || "") ||
+    (pilot !== undefined && !/^ST-[A-F0-9]{32}$/.test(pilot)) ||
+    (env.AUTO_PICKUP !== undefined &&
+      !["true", "false"].includes(env.AUTO_PICKUP)) ||
+    (!autoPickup && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(PICKUP_IST || "")) ||
     (!defaults &&
       (!["Surface", "Express"].includes(MODE) ||
         sizes.some((n) => !Number.isFinite(n) || n <= 0)))
@@ -72,6 +77,8 @@ export function settings(env) {
     hsn: HSN,
     gstin: GSTIN,
     time: PICKUP_IST,
+    autoPickup,
+    pilot,
     mode: MODE,
     pack,
     unit,
@@ -103,6 +110,8 @@ export function manifest(
 ) {
   if (c.channel !== channel)
     throw new Hold("Only stickiverse shipments are supported.");
+  if (!/^ST-[A-F0-9]{32}$/.test(r?.id) || (c.pilot && c.pilot !== r.id))
+    throw new Hold("This order is outside the approved booking scope.");
   if (!eligible(r))
     throw new Hold(
       "Refresh the order and check shipment or cancellation status.",
@@ -144,7 +153,7 @@ export function manifest(
   const { total } = calculate(subtotal, t);
   if (!Number.isSafeInteger(total) || total <= 0 || total >= 50000)
     throw new Hold("Order value needs manual review.");
-  const phone = s.phone.replace(/^\+91 ?/, "");
+  const phone = s?.phone?.replace(/^\+91 ?/, "");
   if (
     !/^[6-9]\d{9}$/.test(phone) ||
     !/^[1-9]\d{5}$/.test(s.pin) ||
@@ -314,7 +323,10 @@ export function carrier(token, request = fetch) {
       const item = data.packages?.[0];
       if (
         data.success !== true ||
+        !Array.isArray(data.packages) ||
         data.packages.length !== 1 ||
+        (typeof item?.waybill !== "string" &&
+          !Number.isSafeInteger(item?.waybill)) ||
         item.status !== "Success" ||
         !awbPattern.test(String(item.waybill)) ||
         (item.refnum && item.refnum !== body.shipments[0].order)
@@ -328,7 +340,12 @@ export function carrier(token, request = fetch) {
         pickup_location: c.warehouse,
         expected_package_count: count,
       });
-      if (!/^\d+$/.test(String(result.pickup_id))) throw Error("Check pickup");
+      if (
+        result.success === false ||
+        result.error ||
+        !/^[1-9]\d*$/.test(String(result.pickup_id))
+      )
+        throw Error("Check pickup");
       return String(result.pickup_id);
     },
     async track(awb) {
@@ -337,10 +354,25 @@ export function carrier(token, request = fetch) {
     },
     async label(awb) {
       const data = await call("/api/p/packing_slip?pdf=true&wbns=" + awb);
-      const link = new URL(data.packages?.[0]?.pdf_download_link);
+      const item = data.packages?.[0];
+      if (
+        data.packages?.length !== 1 ||
+        (item?.wbn != null && String(item.wbn) !== awb) ||
+        (item?.waybill != null && String(item.waybill) !== awb) ||
+        !item?.pdf_download_link
+      )
+        throw new Hold("Check the label in Delhivery One.");
+      const link = new URL(item.pdf_download_link);
+      // The documented PDF endpoint returns S3 links. Only allow HTTPS
+      // object endpoints supplied by Delhivery. Never forward authorization.
+      const trustedHost =
+        /^(?:[a-z0-9-]+\.)*delhivery\.com$/.test(link.hostname) ||
+        /^(?:[a-z0-9-]+\.)*s3(?:[.-][a-z]{2}-[a-z]+-\d+)?\.amazonaws\.com$/.test(
+          link.hostname,
+        );
       if (
         link.protocol !== "https:" ||
-        !/^(?:[a-z0-9-]+\.)*delhivery\.com$/.test(link.hostname) ||
+        !trustedHost ||
         link.port ||
         link.username ||
         link.password
@@ -351,15 +383,16 @@ export function carrier(token, request = fetch) {
         signal: AbortSignal.timeout(12000),
       });
       if (!response.ok) throw Error("Label unavailable");
-      const bytes = new Uint8Array(await response.arrayBuffer());
-      if (
-        bytes.length > 4000000 ||
-        new TextDecoder().decode(bytes.subarray(0, 5)) !== "%PDF-"
-      )
+      let size = 0,
+        binary = "";
+      for await (const bytes of response.body) {
+        size += bytes.length;
+        if (size > 4000000) throw Error("Invalid label");
+        for (let i = 0; i < bytes.length; i += 16384)
+          binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
+      }
+      if (!binary.startsWith("%PDF-") || !binary.slice(-1024).includes("%%EOF"))
         throw Error("Invalid label");
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 16384)
-        binary += String.fromCharCode(...bytes.subarray(i, i + 16384));
       return btoa(binary);
     },
   };

@@ -2171,6 +2171,8 @@ function ShippingPanel({ o, busy }) {
     [message, setMessage] = useState("");
   const s = o.shipment;
   const [enabled, setEnabled] = useState(false);
+  const [codEnabled, setCodEnabled] = useState(false);
+  const codBlocked = o.method === "cod" && !codEnabled;
   useEffect(() => {
     if (!shippingReady || s) return;
     const abort = new AbortController();
@@ -2181,7 +2183,10 @@ function ShippingPanel({ o, busy }) {
       signal: abort.signal,
     })
       .then((res) => res.json())
-      .then((status) => setEnabled(status.shippingEnabled === true))
+      .then((status) => {
+        setEnabled(status.shippingEnabled === true);
+        setCodEnabled(status.codEnabled === true);
+      })
       .catch(() => setEnabled(false));
     return () => abort.abort();
   }, [!!s]);
@@ -2208,7 +2213,7 @@ function ShippingPanel({ o, busy }) {
           ),
           "label-" + o.id + ".pdf",
         );
-      else setMessage("Booked. Pickup will be requested automatically.");
+      else setMessage("Booked. Check pickup status below.");
     } catch (err) {
       setMessage(
         err.name === "Error"
@@ -2272,6 +2277,7 @@ function ShippingPanel({ o, busy }) {
               busy ||
               waiting ||
               !enabled ||
+              codBlocked ||
               reviewPending(o) ||
               (o.method === "upi" && !o.paidAt)
             }
@@ -2279,6 +2285,7 @@ function ShippingPanel({ o, busy }) {
           >
             {waiting ? "Booking…" : "Start Shipment"}
           </button>
+          {enabled && codBlocked && <small>COD booking is off.</small>}
           {!enabled && (
             <small>
               Live booking is off. You can still check the connection.
