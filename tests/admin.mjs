@@ -99,12 +99,20 @@ try {
     name: "Night garden",
     designNumber: "27",
     description: "Illustration for test",
-    5: 60,
-    7: 100,
-    10: 125,
+    singlePrice: 60,
   });
   await click("Nature");
   await click("Space Travel");
+  assert.equal(await panel.locator(".sizeRow").count(), 0);
+  for (const [i, size, price] of [
+    [1, 5, 60],
+    [2, 7, 100],
+    [3, 10, 125],
+  ]) {
+    await click("Add size");
+    await panel.getByLabel("Size " + i + " in cm").fill(String(size));
+    await panel.getByLabel("Price " + i + " in rupees").fill(String(price));
+  }
   await click("Add size");
   await panel.getByLabel("Size 4 in cm").fill("12.5");
   await panel.getByLabel("Price 4 in rupees").fill("100");
