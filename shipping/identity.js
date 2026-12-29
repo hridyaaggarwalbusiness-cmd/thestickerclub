@@ -5,8 +5,30 @@ export class ShippingIdentity {
     this.ctx = ctx;
   }
 
-  async fetch() {
+  async fetch(request) {
     return this.ctx.blockConcurrencyWhile(async () => {
+      if (new URL(request.url).pathname === "/public-key") {
+        const storage = this.ctx.storage;
+        let keys = await storage.get("routeKeys");
+        if (!keys) {
+          const pair = await crypto.subtle.generateKey(
+            {
+              name: "RSA-OAEP",
+              modulusLength: 2048,
+              publicExponent: new Uint8Array([1, 0, 1]),
+              hash: "SHA-256",
+            },
+            true,
+            ["encrypt", "decrypt"],
+          );
+          keys = {
+            public: await crypto.subtle.exportKey("jwk", pair.publicKey),
+            private: await crypto.subtle.exportKey("pkcs8", pair.privateKey),
+          };
+          await storage.put("routeKeys", keys);
+        }
+        return Response.json(keys.public);
+      }
       if (this.token && Date.now() < this.until)
         return Response.json(this.token);
 

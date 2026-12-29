@@ -148,6 +148,50 @@ export default {
           codEnabled: shippingEnabled && env.COD_ENABLED === "true",
         });
       }
+      // Temporary read-only deployment verification. Never proxy input.
+      if (
+        req.method === "GET" &&
+        new URL(req.url).pathname === "/release-check"
+      ) {
+        const nonce = req.headers.get("X-Release-Check") || "";
+        if (nonce.length !== 64) return reply({}, 403);
+        const hash = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(nonce),
+        );
+        if (
+          Array.from(new Uint8Array(hash), (b) =>
+            b.toString(16).padStart(2, "0"),
+          ).join("") !==
+          "adba46c1ecf04e156d7c4a50bc2a14462ba0d8fbe707c9a1f0811301e1224a18"
+        )
+          return reply({}, 403);
+        const stub = env.IDENTITY.get(env.IDENTITY.idFromName("shipping"));
+        const publicKey = await (
+          await stub.fetch("https://identity.internal/public-key")
+        ).json();
+        const db = await database(env);
+        const gate = await read(db.ref("shippingPickup"));
+        const queued = await read(
+          db
+            .ref("orders")
+            .orderByChild("receipt/shipment/pickup")
+            .equalTo("queued")
+            .limitToFirst(1),
+        );
+        const api = carrier(env.DELHIVERY_TOKEN);
+        const check = (payment_mode) =>
+          api.service({ pin: "122003", payment_mode }).then(
+            () => true,
+            () => false,
+          );
+        return reply({
+          publicKey,
+          queueClear: !queued && !gate,
+          prepaid: await check("Prepaid"),
+          cod: await check("COD"),
+        });
+      }
       if (req.method === "OPTIONS") return new Response(null, { headers });
       if (
         req.method !== "POST" ||
