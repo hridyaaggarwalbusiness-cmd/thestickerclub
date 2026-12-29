@@ -198,11 +198,54 @@ async function trackingKey(id, email) {
     n.toString(16).padStart(2, "0"),
   ).join("");
 }
+const orderNumbers = new Map();
+async function loadNumbers(auth, keys, admin = false) {
+  if (keys.every((k) => orderNumbers.has(k))) return;
+  const user = auth.currentUser;
+  if (!user) return;
+  // A delayed numbering service must never turn a saved order into a failed checkout.
+  try {
+    const result = admin
+      ? await privateAction({}, "/numbers")
+      : await fetch(
+          "https://stickiverse-shipping.stickiverse25.workers.dev/numbers",
+          {
+            method: "POST",
+            credentials: "omit",
+            redirect: "error",
+            cache: "no-store",
+            signal: AbortSignal.timeout(7000),
+            headers: { Authorization: "Bearer " + (await user.getIdToken()) },
+          },
+        ).then((r) => (r.ok ? r.json() : {}));
+    if (auth.currentUser !== user) return;
+    for (const [key, id] of Object.entries(result))
+      if (/^STV-\d{6,}$/.test(id)) orderNumbers.set(key, id);
+  } catch {
+    // Retain the original trackable reference while offline.
+  }
+}
+async function resolveKey(auth, db, id, email) {
+  const value = id.trim().toUpperCase();
+  if (!/^STV-\d{6,}$/.test(value)) return trackingKey(id, email);
+  const uid = auth.currentUser?.uid;
+  if (!uid) throw Error("Sign in to track this order.");
+  const rows = (await get(owned(db, uid))).val() || {};
+  await loadNumbers(auth, Object.keys(rows));
+  const key = Object.keys(rows).find(
+    (k) =>
+      orderNumbers.get(k) === value &&
+      rows[k].shipping.email === addressEmail(email),
+  );
+  if (!key) throw Error("Check your order number and checkout email.");
+  return key;
+}
 function receipt(record, email, key) {
   const items = Object.values(record.items);
   const subtotal = items.reduce((s, i) => s + i.qty * i.unit, 0);
   return {
-    id: record.id,
+    id: orderNumbers.get(key) || record.id,
+    originalId: record.id,
     email,
     items,
     bill: calculate(
@@ -255,12 +298,18 @@ export async function subscribe(type, params, callback, onError) {
     // an empty queue or announces an old order as new.
     const result = {};
     const collections = ["orders", "messages", "ops", "resolved", "expenses"];
-    let active = true;
+    let active = true,
+      version = 0;
     const listeners = collections.map((collection) =>
       onValue(
         ref(db, collection),
-        (s) => {
+        async (s) => {
           if (!active) return;
+          if (collection === "orders") {
+            const current = ++version;
+            await loadNumbers(auth, Object.keys(s.val() || {}), true);
+            if (!active || current !== version) return;
+          }
           result[collection] =
             collection === "orders"
               ? ordersFrom(s)
@@ -295,15 +344,24 @@ export async function subscribe(type, params, callback, onError) {
   }
   if (type === "orders") {
     // Bind the listener to the mounted customer, including across tab changes.
-    let stop;
+    let stop,
+      version = 0;
     const unsubscribe = onAuthStateChanged(auth, (user) => {
+      version++;
       stop?.();
       if (!user || user.uid !== params.uid) return callback([]);
       callback(null);
       stop = onValue(
         owned(db, user.uid),
-        (s) => {
-          if (auth.currentUser?.uid !== user.uid) return;
+        async (s) => {
+          const current = ++version;
+          const keys = Object.keys(s.val() || {});
+          await loadNumbers(auth, keys);
+          if (keys.some((k) => !orderNumbers.has(k)) && current === version) {
+            await new Promise((resolve) => setTimeout(resolve, 700));
+            await loadNumbers(auth, keys);
+          }
+          if (current !== version || auth.currentUser?.uid !== user.uid) return;
           callback(ordersFrom(s).map(({ shipping, ...order }) => order));
         },
         (e) => {
@@ -312,11 +370,13 @@ export async function subscribe(type, params, callback, onError) {
       );
     });
     return () => {
+      version++;
       unsubscribe();
       stop?.();
     };
   }
-  const key = await trackingKey(params.id, params.email);
+  const key =
+    params.key || (await resolveKey(auth, db, params.id, params.email));
   return onValue(
     ref(db, "orders/" + key + "/receipt"),
     (s) => {
@@ -416,14 +476,23 @@ async function execute(endpoint, b) {
         return receipt(previous, shipping.email, hash);
       throw error;
     }
+    await loadNumbers(auth, [hash]);
     return receipt({ ...details, created: Date.now() }, shipping.email, hash);
   }
-  if (endpoint === "orders") return ordersFrom(await get(owned(db, uid)));
+  if (endpoint === "orders") {
+    const snapshot = await get(owned(db, uid));
+    await loadNumbers(auth, Object.keys(snapshot.val() || {}));
+    return ordersFrom(snapshot);
+  }
   if (endpoint === "track" || endpoint === "cancel") {
-    const key = await trackingKey(b.id, b.email);
+    const key = await resolveKey(auth, db, b.id, b.email);
     const path = "orders/" + key + "/receipt";
     const record = (await get(ref(db, path))).val();
-    if (!record || record.id !== b.id.trim().toUpperCase())
+    await loadNumbers(auth, [key]);
+    if (
+      !record ||
+      ![record.id, orderNumbers.get(key)].includes(b.id.trim().toUpperCase())
+    )
       throw Error("Check your order number and checkout email.");
     if (endpoint === "cancel") {
       if (!canRequest(receipt(record, b.email, key)))
@@ -536,7 +605,7 @@ export async function firebaseApi(endpoint, b) {
 }
 
 let check;
-export async function privateAction(body) {
+export async function privateAction(body, route = "/admin") {
   const { auth } = await ready();
   const { initializeAppCheck, ReCaptchaEnterpriseProvider, getToken } =
     await import("firebase/app-check");
@@ -554,12 +623,12 @@ export async function privateAction(body) {
     user.getIdToken(),
     getToken(check),
   ]);
-  const res = await fetch(origin + "/admin", {
+  const res = await fetch(origin + (route === "/numbers" ? route : "/admin"), {
     method: "POST",
     redirect: "error",
     cache: "no-store",
     credentials: "omit",
-    signal: AbortSignal.timeout(45000),
+    signal: AbortSignal.timeout(route === "/numbers" ? 7000 : 45000),
     headers: {
       "Content-Type": "application/json",
       Authorization: "Bearer " + id,

@@ -677,7 +677,13 @@ function Workspace({
                   {[
                     ...orders
                       .filter((o) =>
-                        match(query, o.id, o.email, o.shipping.name),
+                        match(
+                          query,
+                          o.id,
+                          o.originalId,
+                          o.email,
+                          o.shipping.name,
+                        ),
                       )
                       .slice(0, 4)
                       .map((o) => ({
@@ -1206,7 +1212,7 @@ function Expenses({ initial }) {
                     <b>{e.name}</b>
                     {e.order && (
                       <small className="origin">
-                        #{e.order.id.slice(-8)} · {e.order.status} ·{" "}
+                        #{e.order.id} · {e.order.status} ·{" "}
                         {e.latest ? "Edited" : "Automatic"}
                       </small>
                     )}
@@ -1747,7 +1753,7 @@ function OrderTable({ rows, compact = false }) {
               <tr key={keyOf(o)} onClick={() => order(o)}>
                 <td>
                   <button className="link" title={o.id}>
-                    #{o.id.slice(-8)}
+                    #{o.id}
                   </button>
                   <small>{when(o.created)}</small>
                 </td>
@@ -1827,6 +1833,7 @@ function Orders() {
       match(
         q,
         o.id,
+        o.originalId,
         o.shipping.name,
         o.shipping.phone,
         o.email,

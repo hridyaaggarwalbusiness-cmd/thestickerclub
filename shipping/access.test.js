@@ -227,3 +227,38 @@ test("sealed routing stays server-side and fails closed on missing or conflictin
     assert.deepEqual(await res.json(), {});
   }
 });
+
+import { numbers } from "./numbers.js";
+test("order numbers are stable, sequential and scoped to the authenticated owner", async () => {
+  const rows = {
+    b: { uid: "other", receipt: { created: 20 } },
+    a: { uid: "buyer", receipt: { created: 10 } },
+  };
+  let ledger;
+  const orders = {
+    orderByChild: () => orders,
+    equalTo: () => orders,
+    get: () => ({ val: () => rows }),
+  };
+  const db = {
+    ref: (path) =>
+      path === "orders"
+        ? orders
+        : {
+            get: () => ({ val: () => ledger }),
+            transaction: (fn) => {
+              ledger = fn(ledger);
+              return { snapshot: { val: () => ledger } };
+            },
+          },
+  };
+  assert.deepEqual(await numbers(db, "buyer", false), { a: "STV-000001" });
+  rows.c = { uid: "buyer", receipt: { created: 30 } };
+  await Promise.all([numbers(db, "buyer", false), numbers(db, "owner", true)]);
+  assert.deepEqual(await numbers(db, "owner", true), {
+    a: "STV-000001",
+    b: "STV-000002",
+    c: "STV-000003",
+  });
+  assert.deepEqual(await numbers(db, "unknown", false), {});
+});

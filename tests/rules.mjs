@@ -1,3 +1,4 @@
+import { numbers } from "../shipping/numbers.js";
 import { carrier } from "../shipping/carrier.js";
 import { rest } from "../shipping/database.js";
 import { createMockUserToken } from "@firebase/util";
@@ -238,6 +239,15 @@ try {
     const route = "orders/" + skey;
     const record = (await get(ref(admin, path))).val();
     await seed(route, record);
+    const aliases = await numbers(backend, "shopper", false);
+    assert.match(aliases[skey], /^STV-\d{6}$/);
+    assert.equal(
+      (await numbers(backend, "manager", true))[skey],
+      aliases[skey],
+    );
+    assert.deepEqual(await numbers(backend, "stranger", false), {});
+    await deny(get(ref(user, "shippingIndex/orderNumbers")));
+    console.log("Private sequential order references passed.");
     await assert.rejects(backend.ref(route + "/shipping/name").set("changed"));
     await assert.rejects(backend.ref("managers/backend").set(true));
     assert.equal(await manager(backend, { uid: "manager", token: {} }), true);
