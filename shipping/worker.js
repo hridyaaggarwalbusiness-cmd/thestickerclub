@@ -1,6 +1,7 @@
 import { createRemoteJWKSet, jwtVerify } from "jose";
 export { ShippingIdentity } from "./identity.js";
 import { deploymentRoute } from "./identity.js";
+import { numbers } from "./numbers.js";
 import { database } from "./database.js";
 import { carrier, settings, awbPattern, Hold } from "./carrier.js";
 import {
@@ -55,7 +56,7 @@ async function activeSettings(env) {
   }
 }
 
-async function authenticate(req, env) {
+async function authenticate(req, env, customer = false) {
   const { payload } = await jwtVerify(
     (req.headers.get("Authorization") || "").replace(/^Bearer /, ""),
     identity,
@@ -67,6 +68,10 @@ async function authenticate(req, env) {
     },
   );
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(payload.sub)) throw Error();
+  if (customer) {
+    if (payload.firebase?.sign_in_provider !== "google.com") throw Error();
+    return { uid: payload.sub };
+  }
   const check = await jwtVerify(
     req.headers.get("X-Firebase-AppCheck") || "",
     apps,
@@ -150,6 +155,27 @@ export default {
           shippingEnabled,
           codEnabled: shippingEnabled && env.COD_ENABLED === "true",
         });
+      }
+      if (new URL(req.url).pathname === "/numbers") {
+        const source = req.headers.get("Origin");
+        if (![origin, "https://stickkerclub.web.app"].includes(source))
+          return reply({}, 403);
+        const options = {
+          headers: {
+            ...headers,
+            "Access-Control-Allow-Origin": source,
+            Vary: "Origin",
+          },
+        };
+        if (req.method === "OPTIONS") return new Response(null, options);
+        if (req.method !== "POST") return reply({}, 405);
+        const admin = source === origin;
+        const auth = await authenticate(req, env, !admin).catch(() => null);
+        if (!auth) return Response.json({}, { ...options, status: 401 });
+        const db = await database(env);
+        if (admin && !(await manager(db, auth))) return reply({}, 403);
+        await quota(db.ref("shippingLimits/numbers/" + auth.uid), 30);
+        return Response.json(await numbers(db, auth.uid, admin), options);
       }
       if (req.method === "OPTIONS") return new Response(null, { headers });
       if (
