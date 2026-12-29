@@ -79,6 +79,7 @@ test("status works before Firebase setup and never returns the token", async () 
   });
   assert.deepEqual(await res.json(), {
     service: "Stickiverse Shipping",
+    orderReference: "STV",
     shippingEnabled: false,
     codEnabled: false,
   });
@@ -137,6 +138,7 @@ test("public readiness requires a full route and reports COD independently", asy
   fixtureWarehouse(t);
   assert.deepEqual(await read(), {
     service: "Stickiverse Shipping",
+    orderReference: "STV",
     shippingEnabled: true,
     codEnabled: false,
   });
@@ -203,6 +205,7 @@ test("sealed routing stays server-side and fails closed on missing or conflictin
   fixtureWarehouse(t);
   assert.deepEqual(await check(), {
     service: "Stickiverse Shipping",
+    orderReference: "STV",
     shippingEnabled: true,
     codEnabled: true,
   });
