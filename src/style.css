@@ -250,20 +250,11 @@ footer button:hover {
 .cardArt,
 .productArt {
   position: relative;
-  background: linear-gradient(145deg, #f5ecdf, #f9f1e6 60%, #f3e9dc);
+  background: #fff;
   border: 1px solid #ecdfce;
   border-radius: 18px;
   overflow: hidden;
   isolation: isolate;
-}
-.cardArt:before,
-.productArt:before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: url(/grain.jpg);
-  opacity: 0.023;
-  z-index: -1;
 }
 .cardArt img,
 .productArt img {
@@ -271,7 +262,6 @@ footer button:hover {
   width: 72%;
   height: 72%;
   object-fit: contain;
-  filter: drop-shadow(2px 5px 4px #4b301b36) drop-shadow(0 1px 1px #39200720);
   transition: transform 0.3s;
 }
 .cardArt img {
