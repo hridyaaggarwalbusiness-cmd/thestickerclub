@@ -2142,7 +2142,10 @@ function App({ customer, loginButton }) {
   function searchCatalog(value) {
     browse(tag, value);
   }
-  const receipt = orders?.find((order) => order.id === lastId);
+  const receipt = orders?.find(
+    (order) =>
+      order.id === lastId || (order.originalId && order.originalId === lastId),
+  );
   const refreshOrders = () => {
     if (!hosted) reload((v) => v + 1);
   };
@@ -2268,7 +2271,7 @@ function App({ customer, loginButton }) {
     else open("Your Cart");
   }
   function complete(out) {
-    saveId(out.id);
+    saveId(out.originalId || out.id);
     refreshOrders();
     setCart([]);
     setCode("");
