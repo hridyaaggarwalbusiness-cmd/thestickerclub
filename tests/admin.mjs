@@ -190,7 +190,7 @@ try {
       printed,
       /Private test note|Store delivery cost|Save notes|Print \/ Save PDF/,
     );
-    await page.emulateMedia({ media: "screen" });
+    await page.emulateMedia({ media: null });
     if (capture && process.env.CAPTURE) {
       await page.evaluate(() => document.fonts.ready);
       await receipt.screenshot({ path: "work/" + capture + ".png" });

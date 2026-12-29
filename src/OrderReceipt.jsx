@@ -105,7 +105,11 @@ function Viewer({ order, sample, close }) {
   useEffect(() => {
     const dialog = ref.current;
     dialog.showModal();
-    return () => dialog.close();
+    document.documentElement.classList.add("receiptOpen");
+    return () => {
+      document.documentElement.classList.remove("receiptOpen");
+      dialog.close();
+    };
   }, []);
   const sheet = <ReceiptSheet order={order} sample={sample} />;
   return createPortal(

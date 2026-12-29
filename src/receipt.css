@@ -25,7 +25,7 @@ button.viewReceipt:hover,
 .receiptPrint {
   display: none;
 }
-body:has(.receiptViewer[open]) {
+html.receiptOpen body {
   overflow: hidden;
 }
 dialog.receiptViewer {
@@ -194,15 +194,15 @@ dialog.receiptViewer::backdrop {
   margin-top: 20px;
 }
 @media print {
-  html:has(.receiptPrint),
-  body:has(.receiptPrint) {
+  html.receiptOpen,
+  html.receiptOpen body {
     height: auto !important;
     overflow: visible !important;
     background: #fff;
     margin: 0;
     padding: 0;
   }
-  body:has(.receiptPrint) > :not(.receiptPrint) {
+  html.receiptOpen body > :not(.receiptPrint) {
     display: none !important;
   }
   body > .receiptPrint {
