@@ -343,3 +343,10 @@ export function originalItem(i) {
     : originals.find((p) => p.id === i.id) ||
         find(i.id) || { name: i.id, img: "/favicon.svg" };
 }
+
+// designNumber is the unique model number already stored on listings and order lines.
+export function modelQuery(value) {
+  return /^(?:(?:model|design)(?:\s+(?:number|no\.?))?\s*)?#?\s*([1-9]\d{0,8})$/i.exec(
+    value.trim(),
+  )?.[1];
+}

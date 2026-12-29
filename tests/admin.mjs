@@ -118,12 +118,26 @@ try {
   assert.equal(await uploaded.locator("option").count(), 4);
   await shop.locator(".facets").getByText("All", { exact: true }).click();
   console.log("New category and fourth default size are live");
+  const modelSearch = p.getByPlaceholder("Sticker or model #", { exact: true });
+  await modelSearch.fill("Model #27");
+  assert.equal(await p.locator(".products button").count(), 1);
+  await p.locator(".products").getByText("Night garden").waitFor();
+  await modelSearch.fill("");
+  await click("Search", shop);
+  const searchBox = shop.getByRole("searchbox", { name: "Search stickers" });
+  for (const q of ["27", "#27", "Model #27"]) {
+    await searchBox.fill(q);
+    await uploaded.getByText("Model #27").waitFor();
+    assert.equal(await shop.locator(".store .card").count(), 1);
+  }
+  await searchBox.fill("");
+  await shop.keyboard.press("Escape");
   await uploaded.scrollIntoViewIfNeeded();
   await uploaded.locator('img[src^="data:image/webp"]').waitFor();
   assert.match(await uploaded.innerText(), /₹100/);
   console.log("New listing and artwork received on open mobile storefront");
   await shop.getByLabel("Preview Night garden", { exact: true }).click();
-  await shop.locator("dialog").getByText("Design #27").waitFor();
+  await shop.locator("dialog").getByText("Model #27").waitFor();
   await shop.keyboard.press("Escape");
   await route("coupons");
   await click("New coupon");
@@ -148,12 +162,12 @@ try {
   await shop.waitForSelector(".order");
   const id = await shop.locator(".order .row b").first().innerText();
   console.log("Manager gate, upload, coupon, rates and checkout passed");
-  await p.getByText("#" + id.slice(-8), { exact: true }).waitFor();
+  await p.getByText("#" + id, { exact: true }).waitFor();
   await p.getByText("New order from Demo Buyer", { exact: true }).waitFor();
   console.log("Matching order and notification received on open dashboard");
   await p.locator("td button").first().click();
   await panel.getByText(/12[.]5 cm/).waitFor();
-  await panel.getByText(/Design #27/).waitFor();
+  await panel.getByText(/Model #27/).waitFor();
   await panel.getByText("COD convenience fee").waitFor();
   await panel.locator(".line img").waitFor();
   assert.equal(
@@ -169,6 +183,7 @@ try {
     const text = await sheet.textContent();
     assert.ok(text.includes(id));
     assert.ok(text.includes("Night garden"));
+    assert.ok(text.includes("Model #27"));
     assert.ok(text.includes("NIGHT20"));
     assert.ok(text.includes("₹132"));
     assert.ok(text.includes("COD convenience fee"));
@@ -312,7 +327,7 @@ try {
 
   await shop
     .locator(".order")
-    .getByText(/Design #27/)
+    .getByText(/Model #27/)
     .waitFor();
   await shop.getByText("₹132", { exact: true }).first().waitFor();
   assert.equal(
@@ -357,9 +372,7 @@ try {
   await p.getByText("Expense trend").waitFor();
   await costCard.click();
   const expense = p.locator(".expenseRow");
-  await expense
-    .getByText("#" + freeOrder.id.slice(-8), { exact: false })
-    .waitFor();
+  await expense.getByText("#" + freeOrder.id, { exact: false }).waitFor();
   assert.equal(await expense.count(), 1);
   await expense.click();
   await panel.getByText(freeOrder.id, { exact: true }).waitFor();
@@ -380,7 +393,7 @@ try {
   await route("overview");
   await costCard.getByText("₹50", { exact: true }).waitFor();
   await p
-    .getByRole("button", { name: "#" + freeOrder.id.slice(-8) })
+    .getByRole("button", { name: "#" + freeOrder.id })
     .first()
     .click();
   await p.locator(".orderCost").click();

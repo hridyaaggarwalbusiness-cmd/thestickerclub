@@ -538,7 +538,7 @@ app.post("/api/manage/config", (req, res) => {
         (p) => p.id !== value.id && p.designNumber === value.designNumber,
       )
     )
-      failure("Design number already in use.");
+      failure("Model number already in use.");
     if (req.body.art) {
       if (
         !/^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(req.body.art) ||

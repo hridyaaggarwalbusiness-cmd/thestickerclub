@@ -138,7 +138,7 @@ export function changeConfig(b) {
       requireValue(
         typeof v.designNumber === "string" &&
           /^[1-9][0-9]{0,8}$/.test(v.designNumber),
-        "Enter a design number from 1 to 999999999.",
+        "Enter a model number from 1 to 999999999.",
       );
     const tagIds = v.tagIds || legacyTags(v.tags);
     const sizes = Object.keys(prices || {}).map(Number);

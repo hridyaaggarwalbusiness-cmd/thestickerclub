@@ -49,6 +49,7 @@ import {
   settings,
   available,
   originalItem,
+  modelQuery,
   find,
   categoryIcon,
   categoryList,
@@ -161,7 +162,7 @@ function SearchField({ mobile = false }) {
         type="search"
         autoFocus={mobile}
         aria-label="Search stickers"
-        placeholder="Search stickers"
+        placeholder="Sticker or model #"
         value={q}
         onChange={(e) => searchCatalog(e.target.value)}
       />
@@ -364,6 +365,9 @@ function Card({ p }) {
         </button>
         <strong>{money(price(p.id, size))}</strong>
       </div>
+      {p.designNumber && (
+        <small className="cardModel">Model #{p.designNumber}</small>
+      )}
       <div className="cardBuy">
         <label>
           <select
@@ -514,26 +518,29 @@ function Home() {
   }
   const count = categories.length + 1;
   const columns = (max) => Math.ceil(count / Math.ceil(count / max));
+  const model = modelQuery(q);
   const items = featured().filter(
     (p) =>
       (!tag || p.tags.includes(tag)) &&
       (!saved || wish.includes(p.id)) &&
-      q
-        .toLowerCase()
-        .trim()
-        .split(/\s+/)
-        .every((token) =>
-          (
-            p.name +
-            " sticker " +
-            p.tags.join(" ") +
-            " " +
-            p.description +
-            (p.designNumber ? " design #" + p.designNumber : "")
-          )
+      (model
+        ? p.designNumber === model
+        : q
             .toLowerCase()
-            .includes(token),
-        ) &&
+            .trim()
+            .split(/\s+/)
+            .every((token) =>
+              (
+                p.name +
+                " sticker " +
+                p.tags.join(" ") +
+                " " +
+                p.description +
+                (p.designNumber ? " model design #" + p.designNumber : "")
+              )
+                .toLowerCase()
+                .includes(token),
+            )) &&
       (range === "All prices" ||
         (range === "Under ₹100" ? p.price < 100 : p.price >= 100)),
   );
@@ -818,7 +825,7 @@ function Details({ p, popup = false, startSize }) {
             )}
             {popup ? <h2>{p.name}</h2> : <h1>{p.name} Sticker</h1>}
             {p.designNumber && (
-              <small className="designNo">Design #{p.designNumber}</small>
+              <small className="designNo">Model #{p.designNumber}</small>
             )}
             <h3>{money(price(p.id, size))}</h3>
             <p>{p.description}</p>
@@ -916,7 +923,7 @@ function Lines({ items, edit = false }) {
             <b>{p.name}</b>
           </a>
           <small>
-            {designNumber && <>Design #{designNumber} · </>}
+            {designNumber && <>Model #{designNumber} · </>}
             {size} cm{!edit && " × " + qty}
           </small>
           {edit && <Qty qty={qty} set={(q) => update(i, q)} />}

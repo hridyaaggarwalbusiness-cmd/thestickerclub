@@ -60,7 +60,7 @@ function ReceiptSheet({ order, sample }) {
                   originals.find((p) => p.id === line.id)?.name ||
                   line.id}
                 <small>
-                  {line.designNumber && "Design #" + line.designNumber + " · "}
+                  {line.designNumber && "Model #" + line.designNumber + " · "}
                   {line.size} cm · {money(line.unit)} each
                 </small>
               </td>

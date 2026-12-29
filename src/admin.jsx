@@ -72,6 +72,7 @@ import {
   coupons,
   available,
   originalItem,
+  modelQuery,
   starterSizes,
   categoryList,
 } from "./catalog";
@@ -121,6 +122,12 @@ const initials = (name) =>
 const keyOf = (o) => o.key || o.id;
 const match = (q, ...values) =>
   values.join(" ").toLowerCase().includes(q.toLowerCase().trim());
+function matchesSticker(query, p) {
+  const number = modelQuery(query);
+  return number
+    ? number === p.designNumber
+    : match(query, p.name, p.tags, p.id);
+}
 function exportOrders(rows) {
   exportReportFile("orders", [
     [
@@ -159,7 +166,7 @@ function exportOrders(rows) {
       o.items
         .map(
           (i) =>
-            (i.designNumber ? "Design #" + i.designNumber + " · " : "") +
+            (i.designNumber ? "Model #" + i.designNumber + " · " : "") +
             originalItem(i).name +
             " " +
             i.size +
@@ -670,7 +677,7 @@ function Workspace({
               <Find
                 q={query}
                 set={search}
-                placeholder="Find an order or sticker"
+                placeholder="Order, sticker or model #"
               />
               {query && (
                 <div className="matches">
@@ -694,13 +701,15 @@ function Workspace({
                     ...catalog
                       .filter(
                         (p) =>
-                          p.state !== "Deleted" &&
-                          match(query, p.name, p.id, p.designNumber),
+                          p.state !== "Deleted" && matchesSticker(query, p),
                       )
                       .slice(0, 4)
                       .map((p) => ({
                         name: p.name,
-                        sub: cash(p.price),
+                        sub:
+                          (p.designNumber
+                            ? "Model #" + p.designNumber + " · "
+                            : "") + cash(p.price),
                         act: () => open({ type: "sticker", p }),
                       })),
                   ].map((r, i) => (
@@ -2418,7 +2427,7 @@ function OrderPanel({ o }) {
             <span>
               {originalItem(i).name}
               <small>
-                {i.designNumber && <strong>Design #{i.designNumber} · </strong>}
+                {i.designNumber && <strong>Model #{i.designNumber} · </strong>}
                 {i.size} cm · {cash(i.unit)} × {i.qty}
               </small>
             </span>
@@ -2622,7 +2631,7 @@ function Stickers() {
     (p) =>
       (status === "Catalog" ? p.state !== "Deleted" : p.state === status) &&
       (!category || p.tags.includes(category)) &&
-      match(q, p.name, p.tags, p.id, p.designNumber),
+      matchesSticker(q, p),
   );
   return (
     <>
@@ -2640,7 +2649,7 @@ function Stickers() {
         </button>
       </Title>
       <div className="tools filters">
-        <Find q={q} set={set} placeholder="Search stickers" />
+        <Find q={q} set={set} placeholder="Sticker or model #" />
         <select
           aria-label="Availability"
           value={status}
@@ -2674,7 +2683,7 @@ function Stickers() {
             </span>
             <small>
               {p.designNumber
-                ? "Design #" + p.designNumber + " · "
+                ? "Model #" + p.designNumber + " · "
                 : "Unnumbered · "}
               {p.sizes.length === 1
                 ? p.sizes[0] + " cm"
@@ -2830,7 +2839,7 @@ function StickerEditor({ p }) {
       )
     )
       return err(
-        "Design #" +
+        "Model #" +
           data.designNumber +
           " is already in use. Choose a different number.",
       );
@@ -2892,7 +2901,7 @@ function StickerEditor({ p }) {
           />
         </label>
         <Field
-          title="Design number"
+          title="Model number"
           name="designNumber"
           type="text"
           inputMode="numeric"
