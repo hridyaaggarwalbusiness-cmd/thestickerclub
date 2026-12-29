@@ -28,11 +28,12 @@ export function stickerDescription(items) {
     if (
       !/^[a-z][a-z0-9_-]{1,48}$/.test(i.id) ||
       !Number.isFinite(i.size) ||
-      i.size <= 0
+      i.size < 0
     )
       throw new Hold("Check the sticker ID and size before booking.");
     // Use the saved variant key, including the size, even after a rename.
-    const sku = i.id + "-" + String(i.size).replace(".", "_");
+    const sku =
+      i.size === 0 ? i.id : i.id + "-" + String(i.size).replace(".", "_");
     return sku + " x" + i.qty;
   });
   return "Stickers " + lines.join(", ");
