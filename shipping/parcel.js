@@ -8,3 +8,9 @@ export const flyer = Object.freeze({
   mode: "Surface",
 });
 export const seller = "Stickiverse";
+
+// Delhivery accepts a start time. The end of the window is a preference.
+export const pickupWindow = Object.freeze({
+  time: "10:00",
+  label: "10 AM–2 PM IST",
+});

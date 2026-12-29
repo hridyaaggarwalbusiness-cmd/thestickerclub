@@ -40,7 +40,7 @@ test("untrusted requests fail before provider or database access", async (t) => 
   );
   const env = {
     SHIPPING_ENABLED: "true",
-    PICKUP_IST: "14:00",
+    PICKUP_IST: "10:00",
     CLIENT: "Club",
     WAREHOUSE: "Desk",
     CONFIRMED_ROUTE: JSON.stringify({
@@ -145,4 +145,85 @@ test("public readiness requires a full route and reports COD independently", asy
   env.PILOT_ORDER_ID = "bad";
   assert.equal((await read()).shippingEnabled, false);
   assert.equal((await read()).codEnabled, false);
+});
+
+test("sealed routing stays server-side and fails closed on missing or conflicting settings", async (t) => {
+  const { ShippingIdentity } = await import("./identity.js");
+  const pair = await crypto.subtle.generateKey(
+    {
+      name: "RSA-OAEP",
+      modulusLength: 2048,
+      publicExponent: new Uint8Array([1, 0, 1]),
+      hash: "SHA-256",
+    },
+    true,
+    ["encrypt", "decrypt"],
+  );
+  const privateKey = await crypto.subtle.exportKey("pkcs8", pair.privateKey);
+  const profile = {
+    client: "private fixture",
+    warehouse: "Desk",
+    channel: "stickiverse",
+  };
+  const cipher = await crypto.subtle.encrypt(
+    { name: "RSA-OAEP" },
+    pair.publicKey,
+    new TextEncoder().encode(JSON.stringify(profile)),
+  );
+  const env = {
+    SEALED_ROUTE: Buffer.from(cipher).toString("base64"),
+    SHIPPING_ENABLED: "true",
+    COD_ENABLED: "true",
+    DELHIVERY_TOKEN: "fake",
+    PICKUP_IST: "10:00",
+  };
+  const check = async (extra = {}) => {
+    const config = { ...env, ...extra };
+    const obj = new ShippingIdentity(
+      {
+        blockConcurrencyWhile: (fn) => fn(),
+        storage: {
+          get: async (name) =>
+            name === "routeKeys" ? { private: privateKey } : null,
+        },
+      },
+      config,
+    );
+    config.IDENTITY = {
+      idFromName: (name) => name,
+      get: () => ({ fetch: (url) => obj.fetch(new Request(url)) }),
+    };
+    const res = await worker.fetch(
+      new Request("https://example.invalid/"),
+      config,
+    );
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  fixtureWarehouse(t);
+  assert.deepEqual(await check(), {
+    service: "Stickiverse Shipping",
+    shippingEnabled: true,
+    codEnabled: true,
+  });
+  for (const extra of [
+    { SEALED_ROUTE: "invalid" },
+    { WAREHOUSE: "Elsewhere" },
+    { CLIENT: "Wrong" },
+    { PICKUP_IST: "18:00" },
+    { SHIPPING_ENABLED: "false" },
+    { DELHIVERY_TOKEN: "" },
+  ]) {
+    const result = await check(extra);
+    assert.equal(result.shippingEnabled, false);
+    assert.equal(result.codEnabled, false);
+  }
+  for (const path of ["route", "public-key", "release-check"]) {
+    const res = await worker.fetch(
+      new Request("https://example.invalid/" + path),
+      env,
+    );
+    assert.equal(res.status, 400);
+    assert.deepEqual(await res.json(), {});
+  }
 });

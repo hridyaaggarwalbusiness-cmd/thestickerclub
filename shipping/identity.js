@@ -1,34 +1,41 @@
 // The Cloudflare object has no public endpoint. Its single account is
 // provisioned internally, independently of any shopper or manager.
 export class ShippingIdentity {
-  constructor(ctx) {
+  constructor(ctx, env) {
+    this.sealed = env?.SEALED_ROUTE;
     this.ctx = ctx;
   }
 
   async fetch(request) {
     return this.ctx.blockConcurrencyWhile(async () => {
-      if (new URL(request.url).pathname === "/public-key") {
-        const storage = this.ctx.storage;
-        let keys = await storage.get("routeKeys");
-        if (!keys) {
-          const pair = await crypto.subtle.generateKey(
-            {
-              name: "RSA-OAEP",
-              modulusLength: 2048,
-              publicExponent: new Uint8Array([1, 0, 1]),
-              hash: "SHA-256",
-            },
-            true,
-            ["encrypt", "decrypt"],
+      const path = new URL(request.url).pathname;
+      if (path === "/route") {
+        // Only the fixed deployment binding is accepted. No supplied ciphertext
+        // or key material is accepted from requests.
+        if (!this.sealed) return new Response(null, { status: 503 });
+        if (!this.route) {
+          const keys = await this.ctx.storage.get("routeKeys");
+          if (!keys?.private) return new Response(null, { status: 503 });
+          const key = await crypto.subtle.importKey(
+            "pkcs8",
+            keys.private,
+            { name: "RSA-OAEP", hash: "SHA-256" },
+            false,
+            ["decrypt"],
           );
-          keys = {
-            public: await crypto.subtle.exportKey("jwk", pair.publicKey),
-            private: await crypto.subtle.exportKey("pkcs8", pair.privateKey),
-          };
-          await storage.put("routeKeys", keys);
+          const plain = await crypto.subtle.decrypt(
+            { name: "RSA-OAEP" },
+            key,
+            Uint8Array.from(atob(this.sealed), (c) => c.charCodeAt(0)),
+          );
+          const { channel, client, warehouse } = JSON.parse(
+            new TextDecoder().decode(plain),
+          );
+          this.route = { channel, client, warehouse };
         }
-        return Response.json(keys.public);
+        return Response.json(this.route);
       }
+      if (path !== "/") return new Response(null, { status: 404 });
       if (this.token && Date.now() < this.until)
         return Response.json(this.token);
 
@@ -74,4 +81,21 @@ export async function workerIdentity(env) {
   const response = await stub.fetch("https://identity.internal/");
   if (!response.ok) throw Error("Worker identity unavailable");
   return response.json();
+}
+
+// Cache across health checks within one deployment. No identity token leaves
+// the private service to obtain the shipping profile.
+let cached;
+export async function deploymentRoute(env) {
+  if (!env.SEALED_ROUTE) return undefined;
+  if (cached?.sealed === env.SEALED_ROUTE && cached.binding === env.IDENTITY)
+    return cached.route;
+  const stub = env.IDENTITY.get(env.IDENTITY.idFromName("shipping"));
+  const response = await stub.fetch("https://identity.internal/route");
+  if (!response.ok) throw Error("Shipping profile unavailable");
+  const route = await response.json();
+  if (!route?.warehouse || !route.client)
+    throw Error("Incomplete shipping profile");
+  cached = { sealed: env.SEALED_ROUTE, binding: env.IDENTITY, route };
+  return route;
 }

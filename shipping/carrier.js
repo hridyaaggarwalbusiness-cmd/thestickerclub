@@ -1,4 +1,4 @@
-import { flyer, seller } from "./parcel.js";
+import { flyer, seller, pickupWindow } from "./parcel.js";
 export { flyer };
 import { calculate } from "./bill.js";
 
@@ -6,7 +6,7 @@ export class Hold extends Error {}
 export const awbPattern = /^\d{8,24}$/;
 export const channel = "stickiverse";
 // The B2C API accepts a warehouse name but does not document a channel
-// selector. Only use a client/warehouse mapping confirmed by Delhivery.
+// selector. This checks the store owner’s selected route, not a carrier response.
 export function confirmedRoute(env) {
   let route;
   try {
@@ -38,12 +38,26 @@ export function stickerDescription(items) {
   return "Stickers " + lines.join(", ");
 }
 
-export function settings(env) {
-  if (!confirmedRoute(env))
-    throw new Hold(
-      "Delhivery must confirm the stickiverse channel and warehouse first.",
-    );
-  const { WAREHOUSE, CLIENT, HSN, GSTIN, PICKUP_IST, MODE } = env;
+export function settings(env, selected) {
+  if (selected !== undefined) {
+    if (
+      selected.channel !== channel ||
+      !selected.warehouse?.trim() ||
+      !selected.client?.trim() ||
+      (env.WAREHOUSE != null && env.WAREHOUSE !== selected.warehouse) ||
+      (env.CLIENT != null && env.CLIENT !== selected.client) ||
+      (env.CONFIRMED_ROUTE != null &&
+        !confirmedRoute({
+          WAREHOUSE: selected.warehouse,
+          CLIENT: selected.client,
+          CONFIRMED_ROUTE: env.CONFIRMED_ROUTE,
+        }))
+    )
+      throw new Hold("Check the stickiverse shipping profile.");
+  } else if (env.SEALED_ROUTE || !confirmedRoute(env)) {
+    throw new Hold("Check the stickiverse channel and warehouse first.");
+  }
+  const { HSN, GSTIN, MODE } = env;
   const autoPickup = env.AUTO_PICKUP === "true";
   const pilot = env.PILOT_ORDER_ID;
   const max = env.MAX_ITEMS == null ? undefined : Number(env.MAX_ITEMS);
@@ -55,15 +69,17 @@ export function settings(env) {
     (pilot !== undefined && !/^ST-[A-F0-9]{32}$/.test(pilot)) ||
     (env.AUTO_PICKUP !== undefined &&
       !["true", "false"].includes(env.AUTO_PICKUP)) ||
-    (!autoPickup && !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(PICKUP_IST || ""))
+    (!autoPickup &&
+      env.PICKUP_IST != null &&
+      env.PICKUP_IST !== pickupWindow.time)
   )
     throw new Hold("Complete the shipping configuration first.");
   return {
-    warehouse: WAREHOUSE,
-    client: CLIENT,
+    warehouse: selected?.warehouse ?? env.WAREHOUSE,
+    client: selected?.client ?? env.CLIENT,
     hsn: HSN,
     gstin: GSTIN,
-    time: PICKUP_IST,
+    time: pickupWindow.time,
     autoPickup,
     pilot,
     channel,

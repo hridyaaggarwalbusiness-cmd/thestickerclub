@@ -25,7 +25,7 @@ const env = {
   WAREHOUSE: "Desk",
   CLIENT: "Club",
   COD_ENABLED: "true",
-  PICKUP_IST: "14:00",
+  PICKUP_IST: "10:00",
 };
 const cfg = settings(env);
 const receipt = {
@@ -291,14 +291,14 @@ test("label follows one carrier-supplied HTTPS link with no token, rejects malfo
 });
 
 test("one pickup request contains the warehouse, date, local slot and parcel count", async () => {
-  const slot = pickupSlot(Date.parse("2026-01-02T10:00:00+05:30"), "14:00");
+  const slot = pickupSlot(Date.parse("2026-01-02T07:59:00+05:30"), cfg.time);
   const request = (result) =>
     carrier("fixture", async (url, req) => {
       assert.equal(url, "https://track.delhivery.com/fm/request/new/");
       assert.equal(req.method, "POST");
       assert.deepEqual(JSON.parse(req.body), {
         pickup_date: "2026-01-02",
-        pickup_time: "14:00:00",
+        pickup_time: "10:00:00",
         pickup_location: "Desk",
         expected_package_count: 2,
       });
@@ -457,4 +457,21 @@ test("an embargo overrides a positive serviceability flag", async () => {
     api.service({ pin: "110001", payment_mode: "Prepaid" }),
     /not serviceable/,
   );
+});
+
+test("pickup requests target 10 AM IST with lead time and skip Sundays", () => {
+  const c = settings({ ...env, PICKUP_IST: undefined });
+  assert.equal(c.time, "10:00");
+  for (const [now, expected] of [
+    ["2026-01-01T20:00:00Z", "2026-01-02"],
+    ["2026-01-02T08:00:00+05:30", "2026-01-02"],
+    ["2026-01-02T08:00:01+05:30", "2026-01-03"],
+    ["2026-01-03T18:00:00+05:30", "2026-01-05"],
+    ["2026-01-04T06:00:00+05:30", "2026-01-05"],
+  ])
+    assert.deepEqual(pickupSlot(Date.parse(now), c.time), {
+      pickup_date: expected,
+      pickup_time: "10:00:00",
+    });
+  assert.throws(() => settings({ ...env, PICKUP_IST: "18:00" }));
 });
