@@ -2,7 +2,15 @@ import { createRemoteJWKSet, jwtVerify } from "jose";
 export { ShippingIdentity } from "./identity.js";
 import { database } from "./database.js";
 import { carrier, settings, awbPattern, Hold } from "./carrier.js";
-import { start, quota, manager, pickups, poll, read } from "./workflow.js";
+import {
+  checkDestination,
+  start,
+  quota,
+  manager,
+  pickups,
+  poll,
+  read,
+} from "./workflow.js";
 const project = "stickkerclub",
   number = "252333858621";
 const origin = "https://stickkerclub-admin.web.app";
@@ -22,12 +30,24 @@ const headers = {
   "Cache-Control": "no-store",
 };
 const reply = (data, status = 200) => Response.json(data, { status, headers });
-function enabled(env) {
+// Match the selected warehouse byte for byte without publishing its label.
+// This is a configuration guard. Credentials and route approval remain separate.
+async function enabled(env) {
   if (env.SHIPPING_ENABLED !== "true" || !env.DELHIVERY_TOKEN?.trim())
     return false;
   try {
-    settings(env);
-    return true;
+    const { warehouse } = settings(env);
+    const bytes = await crypto.subtle.digest(
+      "SHA-256",
+      new TextEncoder().encode(warehouse),
+    );
+    const fingerprint = Array.from(new Uint8Array(bytes), (b) =>
+      b.toString(16).padStart(2, "0"),
+    ).join("");
+    return (
+      fingerprint ===
+      "72cde7782d6be28fc014a20374fd226130000ed6fe790e09ca650515c1627900"
+    );
   } catch {
     return false;
   }
@@ -69,10 +89,13 @@ async function action(db, env, uid, { action, key }) {
     });
     return { serviceable: true };
   }
-  if (!enabled(env)) throw new Hold("Live shipping is disabled.");
   if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key))
     throw new Hold("Invalid order.");
+  if (!env.DELHIVERY_TOKEN?.trim())
+    throw new Hold("No courier credential configured.");
   const api = carrier(env.DELHIVERY_TOKEN);
+  if (action === "destination") return checkDestination(db, api, key);
+  if (!(await enabled(env))) throw new Hold("Live shipping is disabled.");
   if (action === "start") return start(db, api, settings(env), key, uid);
   if (action === "label") {
     const r = await read(db.ref("orders/" + key + "/receipt"));
@@ -90,7 +113,7 @@ async function webhook(req, env) {
   const expected = new TextEncoder().encode("Bearer " + env.DELHIVERY_WEBHOOK),
     sent = new TextEncoder().encode(req.headers.get("Authorization") || "");
   if (
-    !enabled(env) ||
+    !(await enabled(env)) ||
     expected.length < 39 ||
     expected.length !== sent.length ||
     !crypto.subtle.timingSafeEqual(expected, sent)
@@ -117,12 +140,14 @@ async function webhook(req, env) {
 export default {
   async fetch(req, env) {
     try {
-      if (req.method === "GET" && new URL(req.url).pathname === "/")
+      if (req.method === "GET" && new URL(req.url).pathname === "/") {
+        const shippingEnabled = await enabled(env);
         return reply({
           service: "Stickiverse Shipping",
-          shippingEnabled: enabled(env),
-          codEnabled: enabled(env) && env.COD_ENABLED === "true",
+          shippingEnabled,
+          codEnabled: shippingEnabled && env.COD_ENABLED === "true",
         });
+      }
       if (req.method === "OPTIONS") return new Response(null, { headers });
       if (
         req.method !== "POST" ||
@@ -157,7 +182,7 @@ export default {
     }
   },
   async scheduled(event, env) {
-    if (!enabled(env)) return;
+    if (!(await enabled(env))) return;
     try {
       const db = await database(env),
         api = carrier(env.DELHIVERY_TOKEN),

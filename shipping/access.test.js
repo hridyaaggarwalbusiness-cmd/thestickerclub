@@ -5,7 +5,23 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import worker from "./worker.js";
 
-test("untrusted requests fail before provider or database access", async () => {
+// Simulate the private warehouse match for the synthetic Desk fixture only.
+// The separate mismatch case below exercises the real digest.
+function fixtureWarehouse(t) {
+  t.mock.method(crypto.subtle, "digest", async (algorithm, input) => {
+    assert.equal(algorithm, "SHA-256");
+    assert.equal(new TextDecoder().decode(input), "Desk");
+    return Uint8Array.from(
+      Buffer.from(
+        "72cde7782d6be28fc014a20374fd226130000ed6fe790e09ca650515c1627900",
+        "hex",
+      ),
+    ).buffer;
+  });
+}
+
+test("untrusted requests fail before provider or database access", async (t) => {
+  fixtureWarehouse(t);
   const req = (path, headers = {}) =>
     new Request("https://example.invalid/" + path, {
       method: "POST",
@@ -25,7 +41,6 @@ test("untrusted requests fail before provider or database access", async () => {
   const env = {
     SHIPPING_ENABLED: "true",
     PICKUP_IST: "14:00",
-    USE_CARRIER_DEFAULTS: "true",
     CLIENT: "Club",
     WAREHOUSE: "Desk",
     CONFIRMED_ROUTE: JSON.stringify({
@@ -101,7 +116,7 @@ test("installation is closed and disabled scheduler does not touch the account",
   await worker.scheduled({ scheduledTime: 0 }, env);
 });
 
-test("public readiness requires a full route and reports COD independently", async () => {
+test("public readiness requires a full route and reports COD independently", async (t) => {
   const env = {
     SHIPPING_ENABLED: "true",
     DELHIVERY_TOKEN: "fixture",
@@ -112,12 +127,14 @@ test("public readiness requires a full route and reports COD independently", asy
       client: "Club",
       warehouse: "Desk",
     }),
-    USE_CARRIER_DEFAULTS: "true",
   };
   const read = async () =>
     (await worker.fetch(new Request("https://example.invalid/"), env)).json();
   assert.equal((await read()).shippingEnabled, false);
   env.AUTO_PICKUP = "true";
+  // Even a self-consistent client and route cannot select another warehouse.
+  assert.equal((await read()).shippingEnabled, false);
+  fixtureWarehouse(t);
   assert.deepEqual(await read(), {
     service: "Stickiverse Shipping",
     shippingEnabled: true,
