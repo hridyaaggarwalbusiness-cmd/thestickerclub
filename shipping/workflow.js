@@ -61,7 +61,17 @@ export async function start(db, api, c, key, uid) {
       at: now,
       amount: payload.shipments[0].cod_amount,
     });
+    // Different customer records can still carry the same shop order ID.
+    // Keep both locks on ambiguous failures until a human reconciles them.
+    const orderLock = await db
+      .ref("shippingIndex/byOrder/" + row.receipt.id)
+      .transaction((v) => (v == null ? key : undefined));
+    if (!orderLock.committed) throw Error("Duplicate reference");
     const awb = await api.book(payload);
+    const binding = await db
+      .ref("shippingIndex/" + awb)
+      .transaction((v) => (v == null ? key : undefined));
+    if (!binding.committed) throw Error("Duplicate waybill");
     const at = Date.now();
     await db.ref().update({
       ["orders/" + key + "/receipt/tracking"]: awb,
@@ -69,11 +79,10 @@ export async function start(db, api, c, key, uid) {
       ["orders/" + key + "/receipt/shipment"]: {
         state: "Booked",
         channel,
-        pickup: "queued",
+        pickup: c.autoPickup ? "automatic" : "queued",
         updated: at,
         due: at,
       },
-      ["shippingIndex/" + awb]: key,
       ["shippingAudit/" + audit.key + "/awb"]: awb,
     });
     return { awb };
@@ -124,6 +133,7 @@ export async function poll(db, api, key, now) {
 }
 
 export async function pickups(db, api, c, now) {
+  if (c.autoPickup) return;
   // One warehouse. Hold subsequent batches until scans confirm handover.
   const gate = db.ref("shippingPickup");
   const current = await read(gate);

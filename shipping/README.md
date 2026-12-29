@@ -21,7 +21,9 @@ Shipment references use the exact website order ID. products_desc carries each s
 | DELHIVERY_WEBHOOK | Separate random 32-byte secret, hex encoded, for optional push |
 | CONFIRMED_ROUTE | JSON object containing channel (exactly stickiverse), warehouse and client after verification. No fallback. |
 | WAREHOUSE, CLIENT | Exact case-sensitive Delhivery names |
-| PICKUP_IST | Pickup time as HH:mm in 24-hour Indian time |
+| AUTO_PICKUP | Set to true only for confirmed carrier-managed pickup. This skips API pickup requests. Leave unset or false for API scheduling. |
+| PICKUP_IST | For API pickup, enter the approved time as HH:mm in 24-hour Indian time |
+| PILOT_ORDER_ID | For a first approved shipment, set this to the exact website order ID before enabling shipping. Other bookings will be rejected. Remove only after the pilot is reconciled and wider booking is approved. |
 | USE_CARRIER_DEFAULTS | Set to true only after confirming carrier API defaults |
 | HSN, GSTIN | Business tax values as required for this account |
 | REQUIRE_DIMENSIONS | Set to true if the default profile needs explicit flyer dimensions (20 × 15 × 1 cm). |
@@ -34,7 +36,7 @@ Shipment references use the exact website order ID. products_desc carries each s
 ## Operation and recovery
 
 - Start Shipment is a live action. Verify UPI against the bank first. The service calculates the original order total and checks the private reference. COD includes the saved fee once. A delivery scan never creates a bank receipt. Use Confirm COD settlement only after bank reconciliation.
-- Booking reserves the receipt before calling Delhivery. Cancellation requests and manual status overrides are blocked once reserved. Use the courier portal for post-booking exceptions. If a booking is stuck or under review, search Delhivery One by the exact order ID. A project administrator must reconcile the confirmed AWB, receipt and shippingIndex before resuming sync. Clear a reservation only after proving the carrier did not create a shipment. Do not blindly retry.
+- Booking reserves the receipt before calling Delhivery. Cancellation requests and manual status overrides are blocked once reserved. Use the courier portal for post-booking exceptions. If a booking is stuck or under review, search Delhivery One by the exact order ID. A project administrator must reconcile the confirmed AWB, receipt and shippingIndex before resuming sync. The booking holds both the receipt and shippingIndex/byOrder/<order ID>. Check the numeric waybill entry under shippingIndex too. Clear a reservation only after proving the carrier did not create a shipment. Preserve any existing binding to a different record. Do not blindly retry.
 - Pickup runs every ten minutes for up to eight queued parcels, with two hours' lead time and Sunday skipped. A warehouse batch waits for pickup scans before another is scheduled. Confirm these assumptions with your warehouse. Public holidays and special slots require review. A missing pickup confirmation holds the queue. Inspect shippingPickup and shippingAudit privately and verify the actual pickup in Delhivery before correcting the affected receipt pickup flags and releasing the gate. Never recreate a shipment to retry pickup.
 - Tracking checks up to six due parcels per ten-minute cycle. A valid push requests a fresh authenticated read. Unknown scans appear under review. Check free-tier CPU, subrequest, storage and download quotas as volume grows. A label is downloaded only from a validated Delhivery HTTPS host. If the account uses a different format, use the portal pending verification.
 - To stop outbound requests, disable SHIPPING_ENABLED. This also stops scheduled sync. Rotate compromised secrets immediately and remove shippingUid if needed. Do not remove receipt locks during an incident.
@@ -45,3 +47,10 @@ Shipment references use the exact website order ID. products_desc carries each s
 Run `npm run check` from the repo root. Run `npm run test:rules` only against a disposable Realtime Database emulator on localhost port 9003. It resets the demo-sticker-club namespace. The suite exercises the restricted REST account, simultaneous starts, cancellation races, ambiguous failures, pickups, delivery, access and immutable export audit. From shipping run `npm ci`, `node --test access.test.js` and `npx wrangler deploy --dry-run`. All carrier calls in automated tests are simulated.
 
 [Firebase plans](https://firebase.google.com/docs/functions/get-started) · [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) · [Delhivery developer portal](https://one.delhivery.com/developer-portal)
+
+
+## Release checks
+
+Run `npm run check`, `npm run build:firebase` and `cd shipping && npm ci && node --test access.test.js`. Run `npm run test:rules` from the repository root with a local Firebase database emulator listening on 127.0.0.1 port 9003. The rules test replaces the local demo namespace. All carrier responses in these tests are simulated.
+
+The Worker health endpoint is a configuration check. It doesn't confirm credentials, serviceability, wallet balance or account routing. During a pilot, check the exact order ID in Delhivery One, channel, AWB, charges, amount due and label before handing over the parcel. Check pickup, both status views and bank reconciliation before removing the restriction. Keep COD disabled until separately verified. An automatic pickup state records the configured account policy and doesn't imply a confirmed time slot.

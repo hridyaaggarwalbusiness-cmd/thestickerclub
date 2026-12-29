@@ -1,3 +1,4 @@
+import { carrier } from "../shipping/carrier.js";
 import { rest } from "../shipping/database.js";
 import { createMockUserToken } from "@firebase/util";
 import { start, pickups, poll, manager } from "../shipping/workflow.js";
@@ -213,6 +214,7 @@ try {
   await deny(set(ref(admin, log), exportRecord));
   await deny(get(ref(user, log)));
   await seed(locked, null);
+  let serviceDB;
   {
     // Drive the production REST adapter under the restricted password UID.
     await seed("shippingUid", "backend");
@@ -224,6 +226,7 @@ try {
       ),
       ns,
     );
+    serviceDB = backend;
     const config = {
       channel: "stickiverse",
       warehouse: "Desk",
@@ -270,6 +273,33 @@ try {
     await poll(backend, fake, skey, Date.now() + 1);
     assert.equal((await get(at(user, route))).val().status, "Delivered");
     assert.equal((await get(ref(admin, "ops/" + skey))).exists(), false);
+    // The same shop reference cannot be submitted from a different record.
+    const copy = "8".repeat(64);
+    await seed("orders/" + copy, record);
+    await assert.rejects(
+      start(backend, fake, config, copy, "manager"),
+      /Check Delhivery/,
+    );
+    assert.equal(posts, 1);
+    await seed("orders/" + copy, null);
+    // A carrier returning a previous AWB must not replace the original index.
+    record.receipt.id = "ST-" + "B".repeat(32);
+    await seed("orders/" + copy, record);
+    await assert.rejects(
+      start(backend, fake, config, copy, "manager"),
+      /Check Delhivery/,
+    );
+    assert.equal(
+      (await backend.ref("shippingIndex/123456789012").get()).val(),
+      skey,
+    );
+    assert.equal(
+      (await get(at(user, "orders/" + copy))).val().shipment.state,
+      "Booking under review",
+    );
+    await seed("orders/" + copy, null);
+    record.receipt.id = "ST-" + "C".repeat(32);
+    let attempts = 0;
     await seed(route, record);
     await assert.rejects(
       start(
@@ -277,6 +307,7 @@ try {
         {
           ...fake,
           book: async () => {
+            attempts++;
             throw Error("timeout");
           },
         },
@@ -287,7 +318,9 @@ try {
       /Check Delhivery/,
     );
     await assert.rejects(start(backend, fake, config, skey, "manager"));
-    assert.equal(posts, 1);
+    assert.equal(attempts, 1);
+    assert.equal(posts, 2);
+    record.receipt.id = "ST-" + "D".repeat(32);
     await seed(route, record);
     await assert.rejects(
       start(
@@ -305,7 +338,7 @@ try {
         "manager",
       ),
     );
-    assert.equal(posts, 1);
+    assert.equal(posts, 2);
     await seed(route, null);
   }
 
@@ -359,6 +392,7 @@ try {
     upath = "orders/" + payKey,
     imagePath = "proofs/" + payKey;
   const manual = order("SAVE");
+  manual.receipt.id = "ST-" + "E".repeat(32);
   Object.assign(manual.receipt, {
     status: "Payment review",
     upiRevision: 1,
@@ -422,6 +456,90 @@ try {
   console.log(
     "Private UPI evidence, bank review and duplicate reference checks passed.",
   );
+  {
+    // Real rules and REST operations, synthetic carrier transport only.
+    const awb = "888888888888";
+    let scans = 0,
+      bookings = 0;
+    const fakeProvider = carrier("fixture", async (url, req) => {
+      assert.equal(req.headers.Authorization, "Token fixture");
+      const endpoint = new URL(url);
+      if (endpoint.pathname === "/c/api/pin-codes/json/")
+        return Response.json({
+          delivery_codes: [
+            { postal_code: { pin: 110001, pre_paid: "Y", cod: "N" } },
+          ],
+        });
+      if (endpoint.pathname === "/api/cmu/create.json") {
+        bookings++;
+        const [item] = JSON.parse(req.body.get("data")).shipments;
+        assert.equal(item.order, manual.receipt.id);
+        assert.equal(item.total_amount, 140);
+        assert.equal(item.payment_mode, "Prepaid");
+        assert.equal(item.cod_amount, 0);
+        return Response.json({
+          success: true,
+          packages: [{ status: "Success", waybill: awb, refnum: item.order }],
+        });
+      }
+      assert.equal(endpoint.pathname, "/api/v1/packages/json/");
+      assert.equal(endpoint.searchParams.get("waybill"), awb);
+      const [StatusType, Status] = [
+        ["UD", "In Transit"],
+        ["UD", "Dispatched"],
+        ["DL", "Delivered"],
+      ][scans++];
+      const StatusDateTime = new Date(
+        Date.now() - 60000 + scans * 1000,
+      ).toISOString();
+      return Response.json({
+        ShipmentData: [
+          {
+            Shipment: {
+              AWB: awb,
+              Status: { StatusType, Status, StatusDateTime },
+            },
+          },
+        ],
+      });
+    });
+    const cfg = {
+      channel: "stickiverse",
+      autoPickup: true,
+      defaults: true,
+      warehouse: "Desk",
+      client: "Club",
+      pilot: manual.receipt.id,
+    };
+    await start(serviceDB, fakeProvider, cfg, payKey, "manager");
+    assert.equal(bookings, 1);
+    await pickups(serviceDB, fakeProvider, cfg, Date.now());
+    assert.equal(
+      (await get(at(admin, upath))).val().shipment.pickup,
+      "automatic",
+    );
+    await deny(get(at(other, upath)));
+    await deny(get(ref(user, "shippingIndex/" + awb)));
+    let time = Date.now();
+    for (const name of ["In transit", "Out for delivery", "Delivered"]) {
+      time += 610000;
+      await Promise.all([
+        poll(serviceDB, fakeProvider, payKey, time),
+        poll(serviceDB, fakeProvider, payKey, time),
+      ]);
+      for (const actor of [admin, user]) {
+        const r = (await get(at(actor, upath))).val();
+        assert.equal(r.shipment.state, name);
+        assert.equal(r.tracking, awb);
+        assert.equal(r.status, name === "Delivered" ? "Delivered" : "Shipped");
+      }
+    }
+    await poll(serviceDB, fakeProvider, payKey, time + 610000);
+    assert.equal(scans, 3);
+    console.log(
+      "Prepaid booking, automatic pickup, restricted tracking and concurrent polls passed.",
+    );
+  }
   // Manager sizes are exact. Removing a size must also disable checkout
   const cost = "expenses/" + "a".repeat(32),
     v1 = "b".repeat(32),
