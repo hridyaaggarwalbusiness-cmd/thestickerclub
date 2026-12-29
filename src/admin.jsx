@@ -73,7 +73,6 @@ import {
   available,
   originalItem,
   modelQuery,
-  starterSizes,
   categoryList,
 } from "./catalog";
 import {
@@ -168,9 +167,8 @@ function exportOrders(rows) {
           (i) =>
             (i.designNumber ? "Model #" + i.designNumber + " · " : "") +
             originalItem(i).name +
-            " " +
-            i.size +
-            " cm × " +
+            (i.size ? " " + i.size + " cm" : "") +
+            " × " +
             i.qty,
         )
         .join(", "),
@@ -2428,7 +2426,8 @@ function OrderPanel({ o }) {
               {originalItem(i).name}
               <small>
                 {i.designNumber && <strong>Model #{i.designNumber} · </strong>}
-                {i.size} cm · {cash(i.unit)} × {i.qty}
+                {i.size ? i.size + " cm · " : ""}
+                {cash(i.unit)} × {i.qty}
               </small>
             </span>
             <b>{cash(i.unit * i.qty)}</b>
@@ -2685,9 +2684,11 @@ function Stickers() {
               {p.designNumber
                 ? "Model #" + p.designNumber + " · "
                 : "Unnumbered · "}
-              {p.sizes.length === 1
-                ? p.sizes[0] + " cm"
-                : p.sizes.length + " sizes"}{" "}
+              {!p.defaultSize
+                ? "One price"
+                : p.sizes.length === 1
+                  ? p.sizes[0] + " cm"
+                  : p.sizes.length + " sizes"}{" "}
               · {p.sizes.length > 1 ? "From " : ""}
               {cash(Math.min(...Object.values(p.prices)))}
             </small>
@@ -2801,13 +2802,14 @@ function StickerEditor({ p }) {
     [msg, err] = useState(""),
     [tags, pick] = useState(p?.tagIds || []),
     [rows, setRows] = useState(() =>
-      (p?.sizes || starterSizes).map((size) => ({
+      (p?.sizes || []).filter(Boolean).map((size) => ({
         key: String(size),
         size,
         price: p?.prices[size] ?? "",
       })),
     ),
-    [preferred, prefer] = useState(String(p?.defaultSize ?? 7));
+    [preferred, prefer] = useState(String(p?.defaultSize ?? 0)),
+    [singlePrice, setSinglePrice] = useState(p?.prices[0] ?? "");
   const allTags = [
     ...categoryList.entries.filter((c) => !c.hidden || tags.includes(c.id)),
     ...collections
@@ -2821,7 +2823,8 @@ function StickerEditor({ p }) {
   function removeRow(row) {
     const remaining = rows.filter((r) => r !== row);
     setRows(remaining);
-    if (preferred === row.key) prefer(remaining[0].key);
+    if (!remaining.length) setSinglePrice(row.price);
+    else if (preferred === row.key) prefer(remaining[0].key);
     err("");
   }
   const write = (value, art) =>
@@ -2855,10 +2858,14 @@ function StickerEditor({ p }) {
         id,
         img,
         tagIds: tags,
-        prices: Object.fromEntries(
-          rows.map((r) => [Number(r.size), Number(r.price)]),
-        ),
-        defaultSize: Number(rows.find((r) => r.key === preferred).size),
+        prices: !rows.length
+          ? { 0: Number(singlePrice) }
+          : Object.fromEntries(
+              rows.map((r) => [Number(r.size), Number(r.price)]),
+            ),
+        defaultSize: !rows.length
+          ? 0
+          : Number(rows.find((r) => r.key === preferred).size),
       },
       art,
     );
@@ -2926,8 +2933,25 @@ function StickerEditor({ p }) {
             rows="3"
           />
         </label>
-        <h3>Price by size</h3>
-        <small>Choose the default size customers see first.</small>
+        {!rows.length ? (
+          <>
+            <Field
+              title="Price (₹)"
+              name="singlePrice"
+              type="number"
+              min="1"
+              max="100000"
+              value={singlePrice}
+              onChange={(e) => setSinglePrice(e.target.value)}
+            />
+            <small>Size is optional. Leave it out to sell at one price.</small>
+          </>
+        ) : (
+          <>
+            <h3>Price by size</h3>
+            <small>Choose the default size customers see first.</small>
+          </>
+        )}
         <div className="sizeRows">
           {rows.map((row, i) => (
             <div className="sizeRow" key={row.key}>
@@ -2970,7 +2994,6 @@ function StickerEditor({ p }) {
                 className="icon"
                 type="button"
                 aria-label={"Remove size " + (i + 1)}
-                disabled={rows.length === 1}
                 onClick={() => removeRow(row)}
               >
                 <Trash2 />
@@ -2980,12 +3003,14 @@ function StickerEditor({ p }) {
         </div>
         <button
           type="button"
-          onClick={() =>
+          onClick={() => {
+            const key = crypto.randomUUID();
+            if (!rows.length) prefer(key);
             setRows([
               ...rows,
-              { key: crypto.randomUUID(), size: "", price: "" },
-            ])
-          }
+              { key, size: "", price: rows.length ? "" : singlePrice },
+            ]);
+          }}
         >
           <Plus />
           Add size

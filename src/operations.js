@@ -147,7 +147,7 @@ export function changeConfig(b) {
         sizes.every(
           (s) =>
             Number.isFinite(s) &&
-            s > 0 &&
+            (s > 0 || (s === 0 && sizes.length === 1)) &&
             /^\d+(\.\d{1,2})?$/.test(String(s)) &&
             integer(prices[s], 1),
         ),

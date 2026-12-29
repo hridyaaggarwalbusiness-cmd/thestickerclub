@@ -61,7 +61,8 @@ function ReceiptSheet({ order, sample }) {
                   line.id}
                 <small>
                   {line.designNumber && "Model #" + line.designNumber + " · "}
-                  {line.size} cm · {money(line.unit)} each
+                  {line.size ? line.size + " cm · " : ""}
+                  {money(line.unit)} each
                 </small>
               </td>
               <td>{line.qty}</td>

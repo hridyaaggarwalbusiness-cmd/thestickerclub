@@ -75,15 +75,25 @@ try {
       name: "Sample wave",
       designNumber: "27",
       description: "Test art",
-      5: "60",
-      7: "90",
-      10: "120",
+      singlePrice: "90",
     }))
       await p.fill('dialog [name="' + name + '"]', val);
     await click("Nature");
     await click("Save sticker");
     await p.getByText("Sample wave", { exact: true }).click();
     await p.locator('dialog img[src^="data:image/"]').waitFor();
+    assert.equal(await p.locator(".sizeRow").count(), 0);
+    assert.equal(
+      await p.locator('input[name="singlePrice"]').inputValue(),
+      "90",
+    );
+    await click("Add size");
+    assert.equal(await p.getByLabel("Price 1 in rupees").inputValue(), "90");
+    await click("Remove size 1");
+    assert.equal(
+      await p.locator('input[name="singlePrice"]').inputValue(),
+      "90",
+    );
     await click("Close");
     await nav("reports");
     await p.locator(".chart").waitFor();

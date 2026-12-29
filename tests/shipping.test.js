@@ -482,3 +482,13 @@ test("pickup requests target 10 AM IST with lead time and skip Sundays", () => {
     });
   assert.throws(() => settings({ ...env, PICKUP_IST: "18:00" }));
 });
+
+test("single-price stickers ship without a size suffix", () => {
+  const row = structuredClone(order);
+  row.receipt.items.a.size = 0;
+  const [item] = manifest(row, {}, null, "key", cfg).shipments;
+  assert.equal(item.products_desc, "Stickers cat x2");
+  assert.equal(item.cod_amount, 153);
+  row.receipt.items.a.size = -1;
+  assert.throws(() => manifest(row, {}, null, "key", cfg));
+});

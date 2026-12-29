@@ -710,6 +710,27 @@ try {
   });
   configure((await get(ref(user, "shop"))).val());
   await set(ref(user, "orders/" + "d".repeat(64)), order("SAVE"));
+  const [, single] = changeConfig({
+    type: "stickers",
+    revision: 4,
+    value: {
+      ...changes.stickers,
+      designNumber: "29",
+      prices: { 0: 120 },
+      defaultSize: 0,
+    },
+  });
+  await update(ref(admin, "shop"), {
+    "stickers/cat": single,
+    "designs/d29": "cat",
+  });
+  configure((await get(ref(user, "shop"))).val());
+  const plain = order("SAVE");
+  const item = orderLine({ id: "cat", size: 0, qty: 1 });
+  assert.equal(item.unit, 120);
+  plain.receipt.items = { "cat-0": item };
+  await set(ref(user, "orders/" + "5".repeat(64)), plain);
+  console.log("Single-price checkout without a size passed.");
   await set(ref(admin, "art/test"), "data:image/webp;base64,AA");
   await deny(set(ref(user, "art/test"), "data:image/webp;base64,AB"));
   console.log(

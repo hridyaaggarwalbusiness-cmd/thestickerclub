@@ -369,21 +369,23 @@ function Card({ p }) {
         <small className="cardModel">Model #{p.designNumber}</small>
       )}
       <div className="cardBuy">
-        <label>
-          <select
-            aria-label={p.name + " size"}
-            className={String(size).length > 3 ? "longSize" : undefined}
-            value={size}
-            onChange={(e) => resize(Number(e.target.value))}
-          >
-            {p.sizes.map((v) => (
-              <option key={v} value={v}>
-                {v} cm
-              </option>
-            ))}
-          </select>
-          <ChevronDown size={15} />
-        </label>
+        {!!size && (
+          <label>
+            <select
+              aria-label={p.name + " size"}
+              className={String(size).length > 3 ? "longSize" : undefined}
+              value={size}
+              onChange={(e) => resize(Number(e.target.value))}
+            >
+              {p.sizes.map((v) => (
+                <option key={v} value={v}>
+                  {v} cm
+                </option>
+              ))}
+            </select>
+            <ChevronDown size={15} />
+          </label>
+        )}
         {line ? (
           <div className="qty inBag">
             <Icon
@@ -619,7 +621,7 @@ function Home() {
             </select>
           </label>
           <label>
-            Price for default size
+            Price
             <select value={range} onChange={(e) => filter(e.target.value)}>
               {["All prices", "Under ₹100", "₹100 and up"].map((o) => (
                 <option key={o}>{o}</option>
@@ -778,7 +780,7 @@ function Gallery({ p, size }) {
         >
           <span
             className={"mockup scene" + view}
-            style={{ "--size": Math.min(18, size) }}
+            style={{ "--size": Math.min(18, size || 7) }}
           >
             {view > 0 && (
               <Artwork className="surface" src={mockups[view][1]} alt="" />
@@ -843,19 +845,23 @@ function Details({ p, popup = false, startSize }) {
                 Fade resistant
               </span>
             </div>
-            <b>Size</b>
-            <div className="chips">
-              {p.sizes.map((n) => (
-                <button
-                  aria-pressed={size === n}
-                  className={size === n ? "selected" : ""}
-                  key={n}
-                  onClick={() => set(n)}
-                >
-                  {n} cm
-                </button>
-              ))}
-            </div>
+            {!!size && (
+              <>
+                <b>Size</b>
+                <div className="chips">
+                  {p.sizes.map((n) => (
+                    <button
+                      aria-pressed={size === n}
+                      className={size === n ? "selected" : ""}
+                      key={n}
+                      onClick={() => set(n)}
+                    >
+                      {n} cm
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="row">
               <Qty qty={qty} set={change} />
               <button
@@ -923,8 +929,13 @@ function Lines({ items, edit = false }) {
             <b>{p.name}</b>
           </a>
           <small>
-            {designNumber && <>Model #{designNumber} · </>}
-            {size} cm{!edit && " × " + qty}
+            {[
+              designNumber && "Model #" + designNumber,
+              size ? size + " cm" : "",
+              !edit && "Qty " + qty,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           </small>
           {edit && <Qty qty={qty} set={(q) => update(i, q)} />}
         </div>
@@ -2274,7 +2285,7 @@ function App({ customer, loginButton }) {
       open("");
       location.hash = "#/checkout";
     } else if (quick && !panel)
-      notify(find(id).name + " · " + size + " cm added");
+      notify(find(id).name + (size ? " · " + size + " cm" : "") + " added");
     else open("Your Cart");
   }
   function complete(out) {
