@@ -492,6 +492,8 @@ async function execute(endpoint, b) {
     return { saved: true };
   }
   if (endpoint === "manage/status") {
+    if ((!b.action || b.action === "status") && b.status !== "Cancelled")
+      throw Error("Delhivery updates shipment progress automatically.");
     if (!/^[a-f0-9]{64}$/.test(b.key)) throw Error("Invalid order.");
     const base = "orders/" + b.key + "/receipt",
       privatePath = "ops/" + b.key;

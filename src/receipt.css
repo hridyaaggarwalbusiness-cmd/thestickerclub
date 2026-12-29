@@ -1,0 +1,221 @@
+button.viewReceipt,
+.receiptTools button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 9px 15px;
+  color: #261d10;
+  background: #fff5df;
+  border: 1px solid #e8c68e;
+  border-radius: 10px;
+  font:
+    650 14px/1.25 "DM Sans Variable",
+    sans-serif;
+}
+button.viewReceipt:hover,
+.receiptTools button:hover {
+  background: #ffe5b5;
+}
+.order button.viewReceipt {
+  display: flex;
+  margin: 14px 0;
+}
+.receiptPrint {
+  display: none;
+}
+html.receiptOpen body {
+  overflow: hidden;
+}
+dialog.receiptViewer {
+  box-sizing: border-box;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(570px, 95vw);
+  height: fit-content;
+  max-height: 92dvh;
+  border-radius: 20px;
+  border: 0;
+  background: #fff;
+  overflow: auto;
+  padding: 0;
+  color: #211e19;
+  overscroll-behavior: contain;
+  animation: none;
+}
+dialog.receiptViewer::backdrop {
+  background: #18130f85;
+  backdrop-filter: blur(3px);
+}
+.receiptTools {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 18px;
+  background: #fffbf4;
+  border-bottom: 1px solid #f1e5d5;
+}
+.receiptTools button:last-child {
+  padding: 9px;
+  background: transparent;
+  border-color: transparent;
+}
+.receiptTools button:last-child:hover {
+  background: #eee9df;
+}
+.receiptSheet {
+  padding: clamp(16px, 4vw, 32px);
+  text-align: left;
+  font:
+    450 14px/1.45 "DM Sans Variable",
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #211e19;
+  overflow-wrap: anywhere;
+}
+.receiptBrand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font:
+    650 24px/1.2 "Fraunces Variable",
+    Georgia,
+    serif;
+}
+.receiptBrand span {
+  margin-left: auto;
+  font:
+    700 12px/1.4 "DM Sans Variable",
+    sans-serif;
+  letter-spacing: 0.12em;
+}
+.receiptSheet h2 {
+  font:
+    560 30px/1.2 "Fraunces Variable",
+    Georgia,
+    serif;
+  margin: 24px 0 5px;
+  letter-spacing: -0.03em;
+}
+.receiptRef {
+  font-size: 13px;
+  color: #585247;
+}
+.receiptMeta {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin: 20px 0;
+  font-size: 12px;
+  color: #655f56;
+}
+.receiptMeta strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  color: #23201b;
+}
+.receiptMeta div:nth-child(3) {
+  grid-column: 1/-1;
+}
+.receiptSheet table {
+  border-collapse: collapse;
+  width: 100%;
+  white-space: normal;
+  font-size: 14px;
+}
+.receiptSheet tbody tr {
+  cursor: default;
+}
+.receiptSheet tbody tr:hover {
+  background: transparent;
+}
+.receiptSheet th,
+.receiptSheet td {
+  text-align: left;
+  padding: 11px 0;
+  max-width: none;
+  border-bottom: 1px solid #e7e3dc;
+  color: inherit;
+  vertical-align: top;
+  font-weight: 600;
+}
+.receiptSheet th {
+  font-size: 12px;
+  color: #6b6154;
+  background: none;
+  border-top: 2px solid #d89834;
+}
+.receiptSheet :is(td, th):nth-child(2) {
+  width: 15%;
+  text-align: center;
+}
+.receiptSheet :is(td, th):last-child {
+  width: 24%;
+  text-align: right;
+  white-space: nowrap;
+  padding-left: 5px;
+}
+.receiptSheet td small {
+  display: block;
+  font:
+    450 12px/1.5 "DM Sans Variable",
+    sans-serif;
+  color: #655f56;
+  margin: 3px 0 0;
+}
+.receiptSummary {
+  padding-top: 14px;
+}
+.receiptSummary > div:not(.receiptNote) {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 6px 0;
+}
+.receiptSummary span {
+  white-space: nowrap;
+  font-weight: 600;
+}
+.receiptSummary .receiptTotal {
+  border-top: 1px dashed #9e9386;
+  padding: 13px 0 0;
+  font-weight: 700;
+  font-size: 19px;
+}
+.receiptNote {
+  font-size: 12px;
+  color: #625c54;
+  margin-top: 20px;
+}
+@media print {
+  html.receiptOpen,
+  html.receiptOpen body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #fff;
+    margin: 0;
+    padding: 0;
+  }
+  html.receiptOpen body > :not(.receiptPrint) {
+    display: none !important;
+  }
+  body > .receiptPrint {
+    display: block;
+  }
+  .receiptPrint .receiptSheet {
+    padding: 5mm;
+    max-width: 180mm;
+    margin: auto;
+  }
+  .receiptSheet tr,
+  .receiptSummary,
+  .receiptMeta {
+    break-inside: avoid;
+  }
+}

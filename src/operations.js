@@ -202,7 +202,7 @@ export const canRequest = (o) =>
   !o.cancelRequested &&
   !o.shipment;
 export function orderChange(o, b, now) {
-  const { action, status, tracking = "", carrier = "", note = "" } = b;
+  const { action, status, note = "" } = b;
   if (action === "verifyUPI" || action === "flagUPI") {
     requireValue(
       o.method === "upi" && awaitingUPI(o) && !paid(o),
@@ -247,13 +247,6 @@ export function orderChange(o, b, now) {
       "Order status changed. Refresh your order list.",
     );
     return { status, history: { ...o.history, [status]: now } };
-  }
-  if (action === "shipping") {
-    requireValue(
-      text(tracking, 90) && text(carrier, 80),
-      "Enter a courier and a tracking number.",
-    );
-    return { tracking: tracking.trim(), carrier: carrier.trim() };
   }
   if (action === "note") {
     requireValue(

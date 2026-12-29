@@ -58,6 +58,7 @@ import {
 } from "./catalog";
 import PaymentImage from "./PaymentImage";
 import { awaitingUPI, reviewPending, canRequest } from "./operations";
+import OrderReceipt from "./OrderReceipt";
 import CustomerGate from "./CustomerGate";
 import { Star, Logo, Hero, shop, CategoryIcon } from "./art";
 import { Artwork, api, hosted, useSubscription, useConfig } from "./bridge";
@@ -1450,11 +1451,12 @@ function Order({ order, success = false, tracked = false }) {
       )}
       {item.carrier && (
         <p>
-          Shipment · {item.carrier} · {item.tracking}
+          Shipment · {item.carrier} · Tracking number {item.tracking}
         </p>
       )}
       <Lines items={item.items} />
       <Amounts bill={item.bill} />
+      <OrderReceipt order={item} />
       {sending && (
         <p role="status">
           Sending your request… Waiting for store confirmation.
