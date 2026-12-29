@@ -538,6 +538,18 @@ async function execute(endpoint, b) {
     }
     return { saved: true };
   }
+  if (endpoint === "manage/publish87") {
+    if (!(await profile(auth, db))?.manager)
+      throw Error("Manager access required.");
+    const response = await fetch("/stickiverse-87.json", {
+      cache: "no-store",
+      redirect: "error",
+    });
+    if (!response.ok) throw Error("Batch unavailable. Reload and try again.");
+    const { publishBatch } = await import("./publishBatch");
+    await publishBatch(db, await response.json());
+    return { saved: true };
+  }
   if (endpoint === "manage/config") {
     const [path, value] = changeConfig(b);
     const patch = { ["shop/" + path]: value };

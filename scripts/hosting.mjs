@@ -11,3 +11,4 @@ for (const dir of ["stickers", "assets"])
     recursive: true,
     filter: (src) => !src.startsWith("dist/assets/shop-"),
   });
+copyFileSync("scripts/batch1.json", root + "/stickiverse-87.json");

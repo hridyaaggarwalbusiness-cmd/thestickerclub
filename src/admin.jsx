@@ -463,10 +463,71 @@ function App() {
     const t = setTimeout(() => set((v) => (v === undefined ? null : v)), 10000);
     return () => clearTimeout(t);
   }, []);
+  if (
+    hosted &&
+    user?.manager &&
+    new URLSearchParams(location.search).has("publish87")
+  )
+    return <Publish87 />;
   return user?.manager ? (
     <Admin user={user} logout={() => api("logout", {}).then(() => set(null))} />
   ) : (
     <Gate user={user} setUser={set} />
+  );
+}
+function Publish87() {
+  const [state, set] = useState("ready"),
+    [error, fail] = useState("");
+  async function publish() {
+    set("working");
+    fail("");
+    try {
+      await api("manage/publish87", {});
+      set("done");
+    } catch (e) {
+      set("ready");
+      fail(e.message);
+    }
+  }
+  return (
+    <main
+      style={{
+        maxWidth: 560,
+        margin: "10vh auto",
+        padding: 28,
+        lineHeight: 1.6,
+      }}
+    >
+      <img src="/mark.svg" alt="Stickiverse" width="58" />
+      <h1>Stickiverse · Models 1–87</h1>
+      {state === "done" ? (
+        <p role="status">
+          Published and verified.{" "}
+          <a href="https://stickkerclub.web.app/">View the store</a>
+        </p>
+      ) : (
+        <>
+          <p>
+            Replace the current listings with 87 stickers at ₹10 each, without
+            sizes. Existing orders and receipts will stay intact.
+          </p>
+          <button
+            className="gold"
+            style={{ padding: 16, borderRadius: 10 }}
+            disabled={state === "working"}
+            onClick={publish}
+          >
+            {state === "working"
+              ? "Publishing… Keep this page open"
+              : "Publish 87 stickers"}
+          </button>
+          {error && <p role="alert">{error}</p>}
+        </>
+      )}
+      <p>
+        <a href="/">Back to admin</a>
+      </p>
+    </main>
   );
 }
 function Admin({ user, logout }) {
