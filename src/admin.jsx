@@ -98,6 +98,7 @@ import {
   today,
 } from "./expenses";
 import "./admin.css";
+import OrderReceipt from "./OrderReceipt";
 const storeURL = hosted ? "https://stickkerclub.web.app/" : "/";
 const cash = (n) => "₹" + Number(n).toLocaleString("en-IN");
 const when = (x, time = false) =>
@@ -2301,9 +2302,9 @@ function ShippingPanel({ o, busy }) {
           )}
           {enabled && !codBlocked && (
             <small>
-              Start Shipment books a real parcel and requests pickup. Courier
-              charges apply. Make sure the parcel is packed and your Delhivery
-              wallet has sufficient balance.
+              Start Shipment books a real parcel and requests pickup. Delhivery
+              supplies the tracking number automatically. Pack the parcel and
+              check your wallet balance first.
             </small>
           )}
           <button
@@ -2335,7 +2336,7 @@ function ShippingPanel({ o, busy }) {
 }
 
 function OrderPanel({ o }) {
-  const { save, busy, expenses, open } = useAdmin(),
+  const { save, busy, expenses, open, sandbox } = useAdmin(),
     cost = expenses.find((e) => e.order === o),
     s = o.shipping;
   const act = (action, fields = {}) =>
@@ -2350,6 +2351,7 @@ function OrderPanel({ o }) {
     <Modal title="Order details">
       <div className="bar">
         <Tag value={o.status} />
+        <OrderReceipt order={o} sample={!!sandbox} />
       </div>
       <h3 className="long">{o.id}</h3>
       {o.method === "upi" && <UPIReview o={o} act={act} busy={busy} />}
@@ -2456,6 +2458,7 @@ function OrderPanel({ o }) {
           <ChevronRight />
         </button>
       )}
+      {hosted && !sandbox && <ShippingPanel key={o.key} o={o} busy={busy} />}
       <div className="piece">
         <h3>Order history</h3>
         {Object.entries({
@@ -2486,33 +2489,35 @@ function OrderPanel({ o }) {
           ))}
         {o.carrier && (
           <p>
-            {o.carrier} · {o.tracking}
+            {o.carrier} · Tracking number (AWB) {o.tracking}
           </p>
         )}
         <div className="tools noPrint">
           {!o.shipment &&
             !reviewPending(o) &&
-            transitions(o.status).map((t) => (
-              <button
-                key={t}
-                disabled={busy}
-                className={
-                  ["Cancelled", "Returned"].includes(t) ? "danger" : "gold"
-                }
-                onClick={() => {
-                  if (
-                    confirm(
-                      "Change this order to " +
-                        t +
-                        "? This updates the customer’s tracking view.",
+            transitions(o.status)
+              .filter((t) => !hosted || sandbox || t === "Cancelled")
+              .map((t) => (
+                <button
+                  key={t}
+                  disabled={busy}
+                  className={
+                    ["Cancelled", "Returned"].includes(t) ? "danger" : "gold"
+                  }
+                  onClick={() => {
+                    if (
+                      confirm(
+                        "Change this order to " +
+                          t +
+                          "? This updates the customer’s tracking view.",
+                      )
                     )
-                  )
-                    act("status", { status: t });
-                }}
-              >
-                {t === "Cancelled" ? "Cancel order" : "Mark " + t}
-              </button>
-            ))}
+                      act("status", { status: t });
+                  }}
+                >
+                  {t === "Cancelled" ? "Cancel order" : "Mark " + t}
+                </button>
+              ))}
         </div>
       </div>
       <div className="piece">
@@ -2553,44 +2558,6 @@ function OrderPanel({ o }) {
           </button>
         )}
       </div>
-      {hosted && <ShippingPanel key={o.key} o={o} busy={busy} />}
-      {!o.shipment &&
-        !awaitingUPI(o) &&
-        !reviewPending(o) &&
-        !["Cancelled", "Returned"].includes(o.status) && (
-          <form
-            className="piece noPrint"
-            onSubmit={(e) => {
-              e.preventDefault();
-              act("shipping", info(e));
-            }}
-          >
-            <h3>Shipment tracking</h3>
-            <small>
-              After booking the shipment, enter the courier name and the
-              tracking or AWB number from the shipping label. Saving shares both
-              with the customer. Mark the order Shipped separately when you hand
-              it over.
-            </small>
-            <div className="two">
-              <Field
-                title="Courier"
-                name="carrier"
-                placeholder="e.g. Delhivery"
-                maxLength="80"
-                defaultValue={o.carrier}
-              />
-              <Field
-                title="Tracking number"
-                name="tracking"
-                placeholder="Tracking or AWB number"
-                maxLength="90"
-                defaultValue={o.tracking}
-              />
-            </div>
-            <button disabled={busy}>Save tracking</button>
-          </form>
-        )}
       <form
         className="piece noPrint"
         onSubmit={(e) => {

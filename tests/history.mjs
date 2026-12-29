@@ -101,6 +101,19 @@ try {
   const second = await purchase(p, "Golden Koi");
   p = await visit("guest", 320);
   await check(p, [second, first]);
+  const receiptText = async (page, id) => {
+    const order = page.locator(".order").filter({ hasText: id });
+    await button(order, "View receipt").click();
+    const modal = page.getByRole("dialog", { name: "Order receipt" });
+    const text = await modal.locator(".receiptSheet").textContent();
+    assert.ok(text.includes(id));
+    assert.ok(await modal.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    await page.keyboard.press("Escape");
+    await modal.waitFor({ state: "detached" });
+    return text;
+  };
+  const storedReceipt = await receiptText(p, first);
+  assert.ok(!storedReceipt.includes(second));
   console.log(
     "Two guest purchases restored after browser restarts, newest first",
   );
@@ -131,6 +144,7 @@ try {
   await fill(p.locator("main"), { id: first, email: customer.email });
   await button(p, "Track order").click();
   await p.locator(".order").getByText(first).waitFor();
+  assert.equal(await receiptText(p, first), storedReceipt);
   assert.deepEqual(errors, []);
   console.log(
     "Guest history cleared without deleting orders, manual tracking works",

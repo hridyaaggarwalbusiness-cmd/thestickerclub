@@ -1246,10 +1246,6 @@ dd {
   .panel::backdrop {
     background: white;
   }
-  .panel section:before {
-    content: "Stickiverse · Order receipt";
-    font: 600 26px var(--title);
-  }
 }
 @media (max-width: 740px) {
   .title .period select {
@@ -1352,12 +1348,6 @@ dd {
     padding: 9px 5%;
   }
 }
-@media print {
-  body:has(.demoNotice) .panel section:before {
-    content: "Preview · Sample order receipt";
-  }
-}
-
 .categoryRow,
 .sizeRow {
   display: grid;

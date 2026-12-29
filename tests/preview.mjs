@@ -49,6 +49,16 @@ try {
       p.getByRole("button", { name, exact: true }).first().click();
     await nav("orders");
     await p.locator("td button").first().click();
+    await click("View receipt");
+    const receipt = p.getByRole("dialog", { name: "Order receipt" });
+    await receipt.getByText("Sample order receipt").waitFor();
+    await p.keyboard.press("Escape");
+    await receipt.waitFor({ state: "detached" });
+    await p.getByRole("dialog", { name: "Order details" }).waitFor();
+    assert.equal(
+      await p.locator('input[name="carrier"],input[name="tracking"]').count(),
+      0,
+    );
     await click("Mark Packing");
     await p.locator("dialog .tag.packing").waitFor();
     await click("Close");
@@ -63,6 +73,7 @@ try {
     await p.setInputFiles("input[type=file]", "public/stickers/wave.webp");
     for (const [name, val] of Object.entries({
       name: "Sample wave",
+      designNumber: "27",
       description: "Test art",
       5: "60",
       7: "90",

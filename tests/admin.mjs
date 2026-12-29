@@ -156,14 +156,60 @@ try {
   await panel.getByText(/Design #27/).waitFor();
   await panel.getByText("COD convenience fee").waitFor();
   await panel.locator(".line img").waitFor();
-  assert.equal(await panel.getByText("Print receipt").count(), 0);
-  await fill({ carrier: "Demo Courier", tracking: "TRACK700" });
-  await click("Save tracking");
-  await p.getByText(/Demo Courier · TRACK700/).waitFor();
+  assert.equal(
+    await panel.locator('[name="carrier"], [name="tracking"]').count(),
+    0,
+  );
+  assert.equal(await panel.getByText("Save tracking").count(), 0);
+  async function viewReceipt(page, capture) {
+    await click("View receipt", page);
+    const receipt = page.getByRole("dialog", { name: "Order receipt" });
+    await receipt.waitFor();
+    const sheet = receipt.locator(".receiptSheet");
+    const text = await sheet.textContent();
+    assert.ok(text.includes(id));
+    assert.ok(text.includes("Night garden"));
+    assert.ok(text.includes("NIGHT20"));
+    assert.ok(text.includes("₹132"));
+    assert.ok(text.includes("COD convenience fee"));
+    assert.doesNotMatch(
+      text,
+      /Private test note|Store delivery cost|Save notes/,
+    );
+    assert.ok(await receipt.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert.ok(
+      await receipt
+        .getByRole("button", { name: "Print / Save PDF" })
+        .isVisible(),
+    );
+    await page.emulateMedia({ media: "print" });
+    assert.equal(await page.locator(".receiptPrint").textContent(), text);
+    const printed = await page.locator("body").innerText();
+    assert.ok(printed.includes(id) && printed.includes("₹132"));
+    assert.doesNotMatch(
+      printed,
+      /Private test note|Store delivery cost|Save notes|Print \/ Save PDF/,
+    );
+    await page.emulateMedia({ media: "screen" });
+    if (capture && process.env.CAPTURE) {
+      await page.evaluate(() => document.fonts.ready);
+      await receipt.screenshot({ path: "work/" + capture + ".png" });
+      await page.pdf({ path: "work/" + capture + ".pdf", format: "A4" });
+    }
+    await click("Close receipt", receipt);
+    await receipt.waitFor({ state: "detached" });
+    return text;
+  }
+  const originalReceipt = await viewReceipt(shop, "buyer-receipt");
   await p.locator("textarea").fill("Private test note");
   await click("Save notes");
   await p.getByText("Order updated").waitFor();
   await p.waitForTimeout(300);
+  assert.equal(await viewReceipt(p, "admin-receipt"), originalReceipt);
+  console.log(
+    "Admin and mobile buyer receipts match with no private notes or courier inputs",
+  );
+  // Local Express has no carrier. Simulate its stages for the ledger checks.
   for (const stage of ["Packing", "Shipped", "Delivered"]) {
     await click("Mark " + stage);
     await panel
@@ -181,7 +227,7 @@ try {
   await click("Close");
   const tracking = (await request("track", { id, email: address.email }))[1];
   assert.equal(tracking.status, "Delivered");
-  assert.equal(tracking.tracking, "TRACK700");
+  assert.ok(!tracking.tracking);
   assert(!JSON.stringify(tracking).includes("Private test note"));
   const download = p.waitForEvent("download");
   await click("Export Excel");
@@ -273,6 +319,7 @@ try {
     await shop.getByText("Night garden", { exact: true }).count(),
     1,
   );
+  assert.equal(await viewReceipt(shop), originalReceipt);
   await shop.goto(base + "#/");
   await shop.waitForSelector(".store");
   assert.equal(await shop.getByText("New name").count(), 0);
