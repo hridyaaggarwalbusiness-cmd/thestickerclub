@@ -1891,3 +1891,12 @@ footer .logo img {
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.cardModel {
+  display: block;
+  margin: -5px 0 10px;
+  color: #675132;
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
