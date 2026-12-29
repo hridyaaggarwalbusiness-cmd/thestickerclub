@@ -256,7 +256,8 @@ try {
       requests = 0;
     const fake = {
       service: async () => {},
-      book: async () => {
+      book: async (payload) => {
+        if (!posts) assert.equal(payload.shipments[0].order, aliases[skey]);
         posts++;
         return "123456789012";
       },
@@ -312,8 +313,17 @@ try {
     );
     await seed("orders/" + copy, null);
     record.receipt.id = "ST-" + "C".repeat(32);
-    let attempts = 0;
+    // A new order needs its own key. Reusing a booked number must never POST.
     await seed(route, record);
+    await assert.rejects(
+      start(backend, fake, config, skey, "manager"),
+      /Check Delhivery/,
+    );
+    assert.equal(posts, 2);
+    const timeoutKey = "9".repeat(64);
+    record.receipt.id = "ST-" + "F".repeat(32);
+    let attempts = 0;
+    await seed("orders/" + timeoutKey, record);
     await assert.rejects(
       start(
         backend,
@@ -325,13 +335,14 @@ try {
           },
         },
         config,
-        skey,
+        timeoutKey,
         "manager",
       ),
       /Check Delhivery/,
     );
-    await assert.rejects(start(backend, fake, config, skey, "manager"));
+    await assert.rejects(start(backend, fake, config, timeoutKey, "manager"));
     assert.equal(attempts, 1);
+    await seed("orders/" + timeoutKey, null);
     assert.equal(posts, 2);
     record.receipt.id = "ST-" + "D".repeat(32);
     await seed(route, record);
@@ -486,7 +497,11 @@ try {
       if (endpoint.pathname === "/api/cmu/create.json") {
         bookings++;
         const [item] = JSON.parse(req.body.get("data")).shipments;
-        assert.equal(item.order, manual.receipt.id);
+        assert.equal(
+          item.order,
+          (await numbers(serviceDB, "shopper", false))[payKey],
+        );
+        assert.match(item.order, /^STV-\d{6}$/);
         assert.equal(item.total_amount, 140);
         assert.equal(item.payment_mode, "Prepaid");
         assert.equal(item.cod_amount, 0);

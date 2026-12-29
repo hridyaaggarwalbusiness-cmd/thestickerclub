@@ -1,3 +1,4 @@
+import { bookingNumber } from "./numbers.js";
 import {
   Hold,
   channel,
@@ -53,7 +54,14 @@ export async function start(db, api, c, key, uid) {
   const reference = /^\d{12}$/.test(ops?.utr)
     ? await read(db.ref("upiReferences/" + ops.utr))
     : null;
-  const payload = manifest(row, ops || {}, reference, key, c);
+  const orderNumber = await bookingNumber(db, key);
+  const payload = manifest(
+    { ...row, orderNumber },
+    ops || {},
+    reference,
+    key,
+    c,
+  );
   await api.service(payload.shipments[0]);
   // Lock against concurrent staff actions and cancellation requests before POST.
   const now = Date.now();
@@ -66,6 +74,7 @@ export async function start(db, api, c, key, uid) {
   try {
     await audit.set({
       action: "book",
+      orderNumber,
       channel,
       packaging: flyer,
       key,
@@ -79,6 +88,10 @@ export async function start(db, api, c, key, uid) {
       .ref("shippingIndex/byOrder/" + row.receipt.id)
       .transaction((v) => (v == null ? key : undefined));
     if (!orderLock.committed) throw Error("Duplicate reference");
+    const numberLock = await db
+      .ref("shippingIndex/byOrder/" + orderNumber)
+      .transaction((v) => (v == null ? key : undefined));
+    if (!numberLock.committed) throw Error("Duplicate order number");
     const awb = await api.book(payload);
     const binding = await db
       .ref("shippingIndex/" + awb)

@@ -26,7 +26,18 @@ export async function numbers(db, uid, admin) {
     });
     map = result.snapshot.val();
   }
-  return Object.fromEntries(
-    keys.map((k) => [k, "STV-" + String(map[k]).padStart(6, "0")]),
-  );
+  return Object.fromEntries(keys.map((k) => [k, formatNumber(map[k])]));
+}
+
+function formatNumber(n) {
+  if (!Number.isSafeInteger(n) || n < 1) throw Error("Invalid order number");
+  return "STV-" + String(n).padStart(6, "0");
+}
+
+export async function bookingNumber(db, key) {
+  const value = (await db.ref("shippingIndex/orderNumbers/" + key).get()).val();
+  // A booking can race the initial order history sync.
+  return value == null
+    ? (await numbers(db, null, true))[key]
+    : formatNumber(value);
 }

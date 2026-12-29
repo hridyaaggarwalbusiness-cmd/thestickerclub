@@ -6,7 +6,7 @@ The storefront and admin site stay on Firebase Hosting. The shipping backend run
 
 Only stickiverse is permitted. The [Delhivery B2C order API](https://one.delhivery.com/developer-portal/document/b2c/detail/order-creation) documents the case-sensitive pickup warehouse. It does not list a sales-channel selector, a separate SKU field or a Flyer enum. The owner selected the sole active channel. The deployed profile binds the account and warehouse from the manual order flow. This is an operator selection. Delhivery controls API attribution. Check the first real shipment in the dashboard for channel, seller and warehouse before dispatch. Recheck after any account or token changes.
 
-Shipment references use the exact website order ID. products_desc carries each saved sticker ID and size with its quantity. Decimal points become underscores as in checkout. The single parcel is a 50 g flyer measuring 20 × 15 × 1 cm. The Worker sends those numbers, seller_name Stickiverse and shipping_mode Surface on every booking. Flyer is recorded in the private audit. Only start a shipment when the packed parcel matches this profile. The optional plastic packaging flag is omitted because material is unspecified.
+New bookings use the saved STV order number as the Delhivery reference. Existing bookings retain their original reference. products_desc carries each saved sticker ID and size with its quantity. Decimal points become underscores as in checkout. The single parcel is a 50 g flyer measuring 20 × 15 × 1 cm. The Worker sends those numbers, seller_name Stickiverse and shipping_mode Surface on every booking. Flyer is recorded in the private audit. Only start a shipment when the packed parcel matches this profile. The optional plastic packaging flag is omitted because material is unspecified.
 
 ## Activation
 
@@ -23,7 +23,7 @@ Shipment references use the exact website order ID. products_desc carries each s
 | WAREHOUSE, CLIENT | Optional legacy overrides must match the sealed names exactly. The Worker also checks a SHA-256 fingerprint of the registered pickup label. A warehouse rename requires a reviewed update. This guard does not authenticate the carrier. |
 | AUTO_PICKUP | Set to true only for confirmed carrier-managed pickup. This skips API pickup requests. Leave unset or false for API scheduling. |
 | PICKUP_IST | 10:00 IST for the preferred 10 AM to 2 PM window. The API accepts a start time only. |
-| PILOT_ORDER_ID | Optional restriction to an exact website order ID. Omitted in normal production. |
+| PILOT_ORDER_ID | Optional restriction to an internal checkout ID. Omitted in normal production. |
 | HSN, GSTIN | Business tax values as required for this account |
 | MAX_ITEMS | Optional positive whole-number capacity limit for one packed flyer |
 | MODE | Optional. Only Surface is permitted. The old carrier defaults, per-sticker weights and dimension switches have no effect. |

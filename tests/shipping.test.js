@@ -49,7 +49,14 @@ const shipping = {
   city: "Delhi",
   state: "Delhi",
 };
-const order = { receipt, shipping };
+const order = { receipt, shipping, orderNumber: "STV-000001" };
+test("booking never falls back to a private reference", () => {
+  for (const orderNumber of [undefined, receipt.id, "STV-000000", "STV-1"])
+    assert.throws(
+      () => manifest({ ...order, orderNumber }, {}, null, "key", cfg),
+      /Order number unavailable/,
+    );
+});
 test("COD uses frozen discount, fee once and a single 50 g Surface flyer", () => {
   const s = manifest(order, {}, null, "key", cfg).shipments[0];
   assert.equal(s.cod_amount, 153);
@@ -207,7 +214,7 @@ test("keeps reference, SKU quantities and address for one 20 × 15 × 1 cm flyer
   const payload = manifest(row, {}, null, "key", cfg);
   assert.equal(payload.pickup_location.name, "Desk");
   const s = payload.shipments[0];
-  assert.equal(s.order, receipt.id);
+  assert.equal(s.order, order.orderNumber);
   assert.equal(s.add, shipping.address);
   assert.equal(s.products_desc, "Stickers cat-7 x2, cat-12_5 x3");
   assert.equal(s.quantity, 5);
@@ -317,7 +324,7 @@ test("mismatched or ambiguous bookings never supply a waybill", async () => {
   const pkg = {
     status: "Success",
     waybill: "123456789012",
-    refnum: receipt.id,
+    refnum: order.orderNumber,
   };
   for (const packages of [
     [{ ...pkg, refnum: "OTHER" }],

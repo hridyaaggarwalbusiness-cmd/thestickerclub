@@ -101,12 +101,17 @@ export function eligible(r) {
 }
 
 export function manifest(
-  { receipt: r, shipping: s },
+  { receipt: r, shipping: s, orderNumber },
   ops,
   referenceKey,
   key,
   c,
 ) {
+  if (
+    typeof orderNumber !== "string" ||
+    !/^STV-(?!000000$)(?:\d{6}|[1-9]\d{6,})$/.test(orderNumber)
+  )
+    throw new Hold("Order number unavailable. Refresh the order.");
   if (c.channel !== channel)
     throw new Hold("Only stickiverse shipments are supported.");
   if (!/^ST-[A-F0-9]{32}$/.test(r?.id) || (c.pilot && c.pilot !== r.id))
@@ -172,7 +177,7 @@ export function manifest(
         country: "India",
         pin: s.pin,
         phone,
-        order: r.id,
+        order: orderNumber,
         client: c.client,
         payment_mode: prepaid ? "Prepaid" : "COD",
         cod_amount: prepaid ? 0 : total,

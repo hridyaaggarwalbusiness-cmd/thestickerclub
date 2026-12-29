@@ -152,6 +152,7 @@ export default {
         const shippingEnabled = !!(await activeSettings(env));
         return reply({
           service: "Stickiverse Shipping",
+          orderReference: "STV",
           shippingEnabled,
           codEnabled: shippingEnabled && env.COD_ENABLED === "true",
         });
