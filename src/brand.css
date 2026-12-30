@@ -313,3 +313,51 @@
 .tryPicker small a svg {
   flex-shrink: 0;
 }
+.brandContacts {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  font-style: normal;
+  font-weight: 650;
+  margin-top: 24px;
+}
+.brandContacts a {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(15px, 1.2vw, 18px);
+  overflow-wrap: anywhere;
+}
+.brandContacts svg {
+  color: #92550a;
+  width: 19px;
+  height: 19px;
+  flex: none;
+}
+.brandContacts a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.contactBand .brandContacts {
+  flex-direction: row;
+  flex-wrap: wrap;
+  gap: 18px 4vw;
+  margin: 0;
+  border-top: 1px solid #ffffff30;
+  padding-block: 22px;
+}
+.contactBand .brandContacts a {
+  font-size: 14px;
+  font-weight: 500;
+  color: #fff9ef;
+}
+.contactBand svg {
+  color: var(--gold);
+}
+@media (max-width: 740px) {
+  .contactBand .brandContacts {
+    flex-direction: column;
+    gap: 14px;
+  }
+}

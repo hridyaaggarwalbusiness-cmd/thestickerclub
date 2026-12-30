@@ -1,11 +1,6 @@
 name: Deploy Firebase Hosting
 on:
   workflow_dispatch:
-    inputs:
-      initialize_delivery:
-        description: "Set ₹220 free shipping and 3–4 days only if no delivery record exists"
-        type: boolean
-        default: false
 permissions:
   contents: read
 concurrency:
@@ -37,7 +32,3 @@ jobs:
           service_account: github-hosting@stickkerclub.iam.gserviceaccount.com
       - name: Release to Firebase
         run: npx --yes firebase-tools@16.0.1 deploy --only hosting --project stickkerclub --non-interactive --message "$GITHUB_SHA"
-      - name: Initialize launch rates if the deployment account has database access
-        if: inputs.initialize_delivery
-        run: |
-          node scripts/launch-rates.mjs

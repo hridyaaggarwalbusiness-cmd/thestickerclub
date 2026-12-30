@@ -9,6 +9,8 @@ import {
   ShieldCheck,
   Sparkles,
   MessageCircle,
+  Mail,
+  Phone,
   Plus,
 } from "lucide-react";
 import { shop, tracePiece } from "./art";
@@ -166,6 +168,25 @@ export function About({ pending }) {
   );
 }
 
+export function ContactLinks() {
+  return (
+    <address className="brandContacts">
+      <a href="mailto:stickiverse25@gmail.com">
+        <Mail />
+        stickiverse25@gmail.com
+      </a>
+      <a href="tel:+919619157301">
+        <Phone />
+        +91 96191 57301
+      </a>
+      <a href="tel:+919460980663">
+        <Phone />
+        +91 94609 80663
+      </a>
+    </address>
+  );
+}
+
 export function CareLayout({ contact = false, children }) {
   return (
     <div className="wrap carePage">
@@ -180,6 +201,7 @@ export function CareLayout({ contact = false, children }) {
             ? "Asking about a sticker? Include its model number. For an order, include the STV number from your receipt."
             : "Check delivery charges, payment options and what to do if something goes wrong with your order."}
         </p>
+        {contact && <ContactLinks />}
         <div className="careLinks">
           <a href="#/orders">
             <ShoppingBag />

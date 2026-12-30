@@ -42,7 +42,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/fraunces/full.css";
 import "./style.css";
 import "./shop.css";
-import { About, Help, CareLayout } from "./Brand";
+import { About, Help, CareLayout, ContactLinks } from "./Brand";
 import {
   upi,
   categories,
@@ -113,18 +113,23 @@ function Icon({ icon: Icon, label, children, ...props }) {
   );
 }
 function Announcement() {
+  const { pending } = useStore();
   const { c, code, apply, amount } = useOffer();
   return (
     <div className="announcement">
       <div className="wrap">
         <span>
           <Truck size={16} />
-          {!settings.fee || !settings.threshold
-            ? "Free shipping across India"
-            : "Free shipping on orders " + money(settings.threshold) + "+"}
+          {pending
+            ? "Shipping across India"
+            : settings.threshold === 220 && settings.fee
+              ? "Free shipping over ₹219"
+              : !settings.fee || !settings.threshold
+                ? "Free shipping across India"
+                : "Free shipping on orders " + money(settings.threshold) + "+"}
         </span>
         <a href="#/track">Track order</a>
-        {c && (
+        {!pending && c && (
           <button
             onClick={apply}
             aria-pressed={!!code}
@@ -1601,7 +1606,7 @@ function SignInPrompt({ page }) {
         {checkout
           ? "Sign in to check out"
           : support
-            ? "Sign in to contact us"
+            ? "Send a message"
             : page
               ? "Sign in to view orders"
               : "Sign in with Google"}
@@ -1610,7 +1615,7 @@ function SignInPrompt({ page }) {
         {checkout
           ? "Your cart is saved. Continue with Google to enter your delivery details and place your order."
           : support
-            ? "Sign in with Google to send a message to Stickiverse."
+            ? "Sign in with Google to use this form. You can also call or email us without signing in."
             : "Use the same Google account on any device to see your orders and track deliveries."}
       </p>
       {loginButton}
@@ -2017,15 +2022,15 @@ function Management() {
   );
 }
 function Footer() {
-  const { open } = useStore();
+  const { open, pending } = useStore();
   return (
     <>
       <div className="perks wrap">
         {[
           [
             Truck,
-            "Free shipping",
-            settings.fee && settings.threshold
+            pending ? "Delivery" : "Free shipping",
+            !pending && settings.fee && settings.threshold
               ? "On orders from " + money(settings.threshold)
               : "Across India",
           ],
@@ -2075,6 +2080,9 @@ function Footer() {
             <button onClick={() => open("Wishlist")}>Wishlist</button>
             <a href="#/help/privacy">Privacy</a>
           </div>
+        </div>
+        <div className="wrap contactBand">
+          <ContactLinks />
         </div>
         <small className="wrap">
           © {new Date().getFullYear()} Stickiverse. All rights reserved.
@@ -2316,6 +2324,7 @@ function App({ customer, loginButton }) {
   return (
     <ctx.Provider
       value={{
+        pending: hosted && !revision,
         loginButton,
         page,
         slug,
@@ -2371,9 +2380,9 @@ function App({ customer, loginButton }) {
           <Home pending={hosted && !revision} />
         ) : hosted &&
           !revision &&
-          ["product", "cart", "checkout"].includes(page) ? (
+          ["product", "cart", "checkout", "help"].includes(page) ? (
           <div className="wrap page" role="status">
-            Loading your selection…
+            Loading store details…
           </div>
         ) : page === "product" && find(slug) ? (
           <Details p={find(slug)} />
