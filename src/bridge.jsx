@@ -86,13 +86,15 @@ export function useConfig() {
 }
 const cache = new Map();
 // Match the original image ID so future manager uploads take precedence.
+const bundled =
+  typeof __CATALOG_IMAGES__ === "undefined" ? {} : __CATALOG_IMAGES__;
 const corrections = import.meta.glob("./branding/*.webp", {
   eager: true,
   import: "default",
 });
 export function Artwork({ src, ...props }) {
   if (src?.startsWith("art:"))
-    src = corrections[`./branding/${src.slice(4)}.webp`] ?? src;
+    src = corrections[`./branding/${src.slice(4)}.webp`] ?? bundled[src] ?? src;
   const el = useRef(null),
     [image, setImage] = useState(null);
   const remote = src?.startsWith("art:");

@@ -1,3 +1,18 @@
+import {
+  Trophy,
+  Volleyball,
+  Gamepad2,
+  SprayCan,
+  Clapperboard,
+  Swords,
+  Shield,
+  PawPrint,
+  Car,
+  Quote,
+  Flame,
+  Laugh,
+  Skull,
+} from "lucide-react";
 import homePicks from "./homePicks.json";
 import { placementMask } from "./placement.js";
 import React from "react";
@@ -81,7 +96,24 @@ const icons = [
   </>,
 ];
 
-export function CategoryIcon({ index }) {
+const symbols = {
+  Cricket: Trophy,
+  Football: Volleyball,
+  Gaming: Gamepad2,
+  "Street Art": SprayCan,
+  "Film & Music": Clapperboard,
+  Anime: Swords,
+  Heroes: Shield,
+  Animals: PawPrint,
+  Cars: Car,
+  Quotes: Quote,
+  Attitude: Flame,
+  Memes: Laugh,
+  "Dark Art": Skull,
+};
+export function CategoryIcon({ index, name }) {
+  const Symbol = Object.hasOwn(symbols, name) && symbols[name];
+  if (Symbol) return <Symbol aria-hidden="true" strokeWidth={1.75} />;
   if (index === -1) return <Tags aria-hidden="true" />;
   return (
     <svg aria-hidden="true" viewBox="0 0 40 40" fill="currentColor">

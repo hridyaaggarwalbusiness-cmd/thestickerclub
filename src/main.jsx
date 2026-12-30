@@ -1,3 +1,4 @@
+import { matches, liveCollections } from "./edits";
 import { placementMask } from "./placement.js";
 import React, {
   useEffect,
@@ -24,11 +25,11 @@ import {
   Minus,
   Trash2,
   Truck,
-  ShieldCheck,
   Headphones,
   Check,
-  Droplets,
   Layers,
+  Droplets,
+  ShieldCheck,
   Package,
   ZoomIn,
   ZoomOut,
@@ -41,10 +42,10 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/fraunces/full.css";
 import "./style.css";
 import "./shop.css";
+import { About, Help, CareLayout } from "./Brand";
 import {
   upi,
   categories,
-  collections,
   products,
   originals,
   settings,
@@ -219,14 +220,15 @@ function Header() {
                 </button>
                 {drop === title && (
                   <div className="popup">
-                    {(i ? collections : ["All Stickers", ...categories]).map(
-                      (c) => (
-                        <a key={c} href={shop(c === "All Stickers" ? "" : c)}>
-                          {c}
-                          <ChevronRight size={15} />
-                        </a>
-                      ),
-                    )}
+                    {(i
+                      ? liveCollections()
+                      : ["All Stickers", ...categories]
+                    ).map((c) => (
+                      <a key={c} href={shop(c === "All Stickers" ? "" : c)}>
+                        {c}
+                        <ChevronRight size={15} />
+                      </a>
+                    ))}
                   </div>
                 )}
               </div>
@@ -467,6 +469,7 @@ function Grid({ items, offer = false }) {
   );
 }
 function SortMenu({ value, onChange }) {
+  const varied = new Set(products.map((p) => p.price)).size > 1;
   return (
     <label className="sortMenu">
       <ArrowDownWideNarrow size={18} />
@@ -477,11 +480,13 @@ function SortMenu({ value, onChange }) {
         value={value}
         onChange={(e) => onChange(e.target.value)}
       >
-        {["Featured", "Price low to high", "Price high to low", "Name A–Z"].map(
-          (o) => (
-            <option key={o}>{o}</option>
-          ),
-        )}
+        {[
+          "Featured",
+          ...(varied ? ["Price low to high", "Price high to low"] : []),
+          "Name A–Z",
+        ].map((o) => (
+          <option key={o}>{o}</option>
+        ))}
       </select>
     </label>
   );
@@ -544,7 +549,7 @@ function Home({ pending }) {
   const model = modelQuery(q);
   const items = featured().filter(
     (p) =>
-      (!tag || p.tags.includes(tag)) &&
+      matches(p, tag) &&
       (!saved || wish.includes(p.id)) &&
       (model
         ? p.designNumber === model
@@ -596,7 +601,7 @@ function Home({ pending }) {
                   else browse(c === tag ? "" : c, q);
                 }}
               >
-                <CategoryIcon index={categoryIcon(c)} />
+                <CategoryIcon name={c} index={categoryIcon(c)} />
                 {c || "All"}
               </button>
             );
@@ -632,23 +637,27 @@ function Home({ pending }) {
           <label>
             Collection
             <select
-              value={collections.includes(tag) ? tag : ""}
+              value={liveCollections().includes(tag) ? tag : ""}
               onChange={(e) => browse(e.target.value, q)}
             >
               <option value="">All collections</option>
-              {collections.map((c) => (
+              {liveCollections().map((c) => (
                 <option key={c}>{c}</option>
               ))}
             </select>
           </label>
-          <label>
-            Price
-            <select value={range} onChange={(e) => filter(e.target.value)}>
-              {["All prices", "Under ₹100", "₹100 and up"].map((o) => (
-                <option key={o}>{o}</option>
-              ))}
-            </select>
-          </label>
+          {((products.some((p) => p.price >= 100) &&
+            products.some((p) => p.price < 100)) ||
+            range !== "All prices") && (
+            <label>
+              Price
+              <select value={range} onChange={(e) => filter(e.target.value)}>
+                {["All prices", "Under ₹100", "₹100 and up"].map((o) => (
+                  <option key={o}>{o}</option>
+                ))}
+              </select>
+            </label>
+          )}
           <label className="savedOnly">
             <input
               type="checkbox"
@@ -844,7 +853,7 @@ function Gallery({ p, size }) {
         <div>
           <b>Delivery across India</b>
           <small>
-            {settings.days} business days ·{" "}
+            Est. {settings.days} days ·{" "}
             {settings.fee && settings.threshold
               ? "Free on " + money(settings.threshold) + "+"
               : "Free shipping"}
@@ -882,7 +891,7 @@ function Details({ p, popup = false, startSize }) {
             <div className="features">
               <span>
                 <Layers />
-                Premium vinyl
+                Glossy vinyl
               </span>
               <span>
                 <Droplets />
@@ -890,7 +899,7 @@ function Details({ p, popup = false, startSize }) {
               </span>
               <span>
                 <ShieldCheck />
-                Fade resistant
+                Fade-resistant
               </span>
             </div>
             {!!size && (
@@ -927,13 +936,14 @@ function Details({ p, popup = false, startSize }) {
               Buy Now <ArrowRight />
             </button>
             <details>
-              <summary>Product details</summary>One die-cut vinyl sticker. Size
-              is measured along the longest edge. Apply to a clean, dry, smooth
-              surface and press from the center out.
+              <summary>Product details</summary>Each unit includes one sticker.{" "}
+              {size ? "Size is measured along the longest edge. " : ""}Laptop
+              and bottle views show suggested placement. Apply to a clean, dry
+              surface and press from the centre out.
             </details>
             <details>
-              <summary>Shipping & cancellations</summary>Standard delivery
-              across India in {settings.days} business days. {shippingCopy()}{" "}
+              <summary>Shipping & cancellations</summary>Estimated delivery in
+              India is {settings.days} days. {shippingCopy()}{" "}
               <a href="#/help">Shipping and cancellation details</a>.
             </details>
           </div>
@@ -1286,11 +1296,14 @@ function Checkout() {
               <Field key={f[0]} field={f} value={user?.[f[0]]} />
             ))}
           </div>
-          <small>Delivery within India in {settings.days} business days.</small>
+          <small>Estimated delivery in India is {settings.days} days.</small>
           <h3>Payment method</h3>
           <small>
-            All sales are final. No returns or refunds except where required by
-            law.
+            We don’t accept returns. If something isn’t right, please{" "}
+            <a className="textlink" href="#/contact">
+              contact us
+            </a>{" "}
+            so we can help.
           </small>
           <label className="payment">
             <input
@@ -1597,7 +1610,7 @@ function SignInPrompt({ page }) {
         {checkout
           ? "Your cart is saved. Continue with Google to enter your delivery details and place your order."
           : support
-            ? "Sign in to send a message to our support team."
+            ? "Sign in with Google to send a message to Stickiverse."
             : "Use the same Google account on any device to see your orders and track deliveries."}
       </p>
       {loginButton}
@@ -1851,34 +1864,42 @@ function Orders({ track }) {
     </div>
   );
 }
-function Information({ page }) {
+function Information({ page, pending, section }) {
+  const { user, loginButton } = useStore();
+  const [sending, setSending] = useState(false);
   const [sent, set] = useState(false),
     [error, err] = useState("");
   async function submit(e) {
     e.preventDefault();
     try {
+      if (sending) return;
+      setSending(true);
+      err("");
       await api("contact", dataOf(e));
       set(true);
     } catch (ex) {
       err(ex.message);
+    } finally {
+      setSending(false);
     }
   }
   if (page === "contact")
     return (
-      <div className="page wrap narrow">
-        <h1>Get in touch</h1>
-        {sent ? (
+      <CareLayout contact>
+        {loginButton ? (
+          <SignInPrompt page="contact" />
+        ) : sent ? (
           <Empty
             title="Message received"
-            text="Your message is saved with our support team."
+            text="Stickiverse has received your message."
             to="#/"
             link="Back home"
           />
         ) : (
-          <form onSubmit={submit}>
-            <p>Questions about a design or your order? Send us a message.</p>
-            <Field field={shippingFields[0]} />
-            <Field field={shippingFields[1]} />
+          <form className="careForm" onSubmit={submit}>
+            <h2>Send a message</h2>
+            <Field field={shippingFields[0]} value={user?.name} />
+            <Field field={shippingFields[1]} value={user?.email} />
             <label className="field">
               Message
               <textarea
@@ -1890,75 +1911,15 @@ function Information({ page }) {
               />
             </label>
             {error && <p className="error">{error}</p>}
-            <button className="btn gold full">
-              Send message <ArrowRight />
+            <button disabled={sending} className="btn gold full">
+              {sending ? "Sending…" : "Send message"} <ArrowRight />
             </button>
           </form>
         )}
-      </div>
+      </CareLayout>
     );
-  if (page === "about")
-    return (
-      <div className="page wrap split about">
-        <div>
-          <h1>About Stickiverse</h1>
-          <p>
-            We make vinyl stickers for the everyday things you carry. A koi for
-            your sketchbook. A tiny astronaut for your water bottle. A cat in
-            shades, just because.
-          </p>
-          <p>
-            Our collection pairs playful characters with detailed artwork
-            inspired by Japanese prints, retro technology and the outdoors. Each
-            design has its own selection of die-cut sizes.
-          </p>
-          <a className="btn dark" href={shop()}>
-            Explore the shop <ArrowRight />
-          </a>
-        </div>
-        <div className="productArt">
-          <Artwork src="/stickers/koi.webp" alt="Golden Koi" />
-        </div>
-      </div>
-    );
-  return (
-    <div className="page wrap narrow">
-      <h1>Help & policies</h1>
-      <h3>Shipping</h3>
-      <p>
-        We deliver within India in {settings.days} business days.{" "}
-        {shippingCopy()} Use your order number and checkout email to{" "}
-        <a href="#/track">track an order</a>.
-      </p>
-      <h3>Payments & cancellations</h3>
-      <p>
-        UPI payments are checked manually against bank credits. If your bank
-        shows a debit, never pay twice. Contact us with your order number and
-        transaction reference. Request cancellation in{" "}
-        <a href="#/orders">Your orders</a> before shipment booking. Shipping
-        pauses during review. The order is cancelled only if the store approves.
-        All sales are final. We do not accept returns or offer refunds, except
-        where required by law. If your order arrives damaged or incorrect,{" "}
-        <a href="#/contact">contact us</a> with the order number.
-      </p>
-      <h3>Sticker care</h3>
-      <p>
-        Clean and dry your surface, then press firmly from the center out.
-        Hand-wash decorated bottles and avoid abrasive cleaners.
-      </p>
-      <h3>Privacy</h3>
-      <p>
-        We store UPI screenshots privately for manual bank reconciliation. Only
-        store managers can retrieve these uploads. We store checkout and account
-        information to fulfill and track orders with our courier, and messages
-        to handle support requests. This browser stores your cart, wishlist and
-        a session that lets you see past orders. Anyone using the same browser
-        profile may see those orders. On a shared device, sign out from My
-        account when you finish. Contact us for data access or deletion
-        requests.
-      </p>
-    </div>
-  );
+  if (page === "about") return <About pending={pending} />;
+  return <Help section={section} />;
 }
 function Drawer() {
   const { panel, open, wish, cart, selection, loginButton } = useStore(),
@@ -2005,13 +1966,13 @@ function Drawer() {
             </details>
             <details>
               <summary>Collections</summary>
-              {collections.map((c) => (
+              {liveCollections().map((c) => (
                 <a key={c} href={shop(c)}>
                   {c}
                 </a>
               ))}
             </details>
-            <a href="#/about">Our Story</a>
+            <a href="#/about">About Stickiverse</a>
             <a href="#/contact">Contact</a>
             <a href="#/orders">Your orders</a>
             <button onClick={() => open("Account")}>
@@ -2068,9 +2029,17 @@ function Footer() {
               ? "On orders from " + money(settings.threshold)
               : "Across India",
           ],
-          [Droplets, "Waterproof vinyl", "Ready for everyday use"],
-          [ShieldCheck, "Secure checkout", "Cash on delivery available"],
-          [Headphones, "Customer support", "Here to help"],
+          [Package, "Order tracking", <a href="#/orders">View your orders</a>],
+          [
+            ShoppingBag,
+            "Cash on delivery",
+            money(COD_FEE) + " extra per order",
+          ],
+          [
+            Headphones,
+            "Sticker questions?",
+            <a href="#/contact">Contact Stickiverse</a>,
+          ],
         ].map(([I, t, s]) => (
           <div key={t}>
             <I />
@@ -2085,18 +2054,18 @@ function Footer() {
         <div className="wrap">
           <div>
             <Logo />
-            <p>Premium die-cut vinyl stickers.</p>
+            <p>Your World. Your Stickers.</p>
           </div>
           <div>
             <b>Explore</b>
             <a href={shop()}>Shop All</a>
-            <a href={shop("Premium")}>Premium Collection</a>
+            <a href="#/help/care">Sticker care</a>
             <a href="#/about">About</a>
           </div>
           <div>
             <b>Customer care</b>
             <a href="#/track">Track Order</a>
-            <a href="#/help">Shipping & Cancellations</a>
+            <a href="#/help">Help & policies</a>
             <a href="#/contact">Contact</a>
           </div>
           <div>
@@ -2104,7 +2073,7 @@ function Footer() {
             <a href="#/orders">Your orders</a>
             <button onClick={() => open("Account")}>My Account</button>
             <button onClick={() => open("Wishlist")}>Wishlist</button>
-            <a href="#/help">Privacy</a>
+            <a href="#/help/privacy">Privacy</a>
           </div>
         </div>
         <small className="wrap">
@@ -2303,7 +2272,8 @@ function App({ customer, loginButton }) {
         ? find(slug)?.name
         : slug ||
           page.charAt(0).toUpperCase() + page.slice(1) ||
-          "Premium Vinyl Stickers") + " | Stickiverse";
+          "Glossy vinyl stickers for laptops, bottles and more") +
+      " | Stickiverse";
   }, [hash, revision]);
   function add(
     id,
@@ -2391,19 +2361,20 @@ function App({ customer, loginButton }) {
       )}
       <main key={onHome ? "store" : hash}>
         {loginButton &&
-        [
-          "checkout",
-          "orders",
-          "track",
-          "confirmation",
-          "paid",
-          "contact",
-        ].includes(page) ? (
+        ["checkout", "orders", "track", "confirmation", "paid"].includes(
+          page,
+        ) ? (
           <div className="wrap narrow page">
             <SignInPrompt page={page} />
           </div>
         ) : onHome ? (
           <Home pending={hosted && !revision} />
+        ) : hosted &&
+          !revision &&
+          ["product", "cart", "checkout"].includes(page) ? (
+          <div className="wrap page" role="status">
+            Loading your selection…
+          </div>
         ) : page === "product" && find(slug) ? (
           <Details p={find(slug)} />
         ) : page === "cart" ? (
@@ -2430,7 +2401,11 @@ function App({ customer, loginButton }) {
         ) : page === "paid" ? (
           <Paid />
         ) : ["contact", "about", "help"].includes(page) ? (
-          <Information page={page} />
+          <Information
+            section={slug}
+            pending={hosted && !revision}
+            page={page}
+          />
         ) : (
           <Empty
             title="Page not found"

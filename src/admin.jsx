@@ -3293,8 +3293,11 @@ function CouponEditor({ c }) {
   );
 }
 function Shipping() {
-  const { save, busy } = useAdmin(),
-    [draft, set] = useState({ ...settings });
+  const { save, busy, sandbox } = useAdmin(),
+    proposed = hosted && !sandbox && !settings.revision,
+    [draft, set] = useState(() =>
+      proposed ? { ...settings, threshold: 220, days: "3–4" } : { ...settings },
+    );
   function submit(e) {
     e.preventDefault();
     const b = info(e);
@@ -3325,6 +3328,12 @@ function Shipping() {
       />
       <form onSubmit={submit} className="box settings">
         <h2>Delivery rates</h2>
+        {proposed && (
+          <p role="status">
+            Launch rates are ready to save. Free delivery above ₹219 and
+            estimated delivery in 3–4 days apply to new orders after saving.
+          </p>
+        )}
         <div className="two">
           <Field
             title="Standard charge · ₹"
@@ -3362,7 +3371,7 @@ function Shipping() {
         </small>
         <div className="two">
           <Field
-            title="Minimum business days"
+            title="Minimum delivery days"
             name="minDays"
             type="number"
             defaultValue={days[0]}
@@ -3370,7 +3379,7 @@ function Shipping() {
             max="99"
           />
           <Field
-            title="Maximum business days"
+            title="Maximum delivery days"
             name="maxDays"
             type="number"
             defaultValue={days.at(-1)}
