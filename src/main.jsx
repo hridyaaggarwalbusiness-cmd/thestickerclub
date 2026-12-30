@@ -28,6 +28,8 @@ import {
   Headphones,
   Check,
   Layers,
+  Droplets,
+  ShieldCheck,
   Package,
   ZoomIn,
   ZoomOut,
@@ -851,7 +853,7 @@ function Gallery({ p, size }) {
         <div>
           <b>Delivery across India</b>
           <small>
-            Est. {settings.days} business days ·{" "}
+            Est. {settings.days} days ·{" "}
             {settings.fee && settings.threshold
               ? "Free on " + money(settings.threshold) + "+"
               : "Free shipping"}
@@ -889,15 +891,15 @@ function Details({ p, popup = false, startSize }) {
             <div className="features">
               <span>
                 <Layers />
-                Single sticker
+                Glossy vinyl
               </span>
               <span>
-                <ShoppingBag />
-                COD +{money(COD_FEE)}
+                <Droplets />
+                Waterproof
               </span>
               <span>
-                <Truck />
-                India shipping
+                <ShieldCheck />
+                Fade-resistant
               </span>
             </div>
             {!!size && (
@@ -941,7 +943,7 @@ function Details({ p, popup = false, startSize }) {
             </details>
             <details>
               <summary>Shipping & cancellations</summary>Estimated delivery in
-              India is {settings.days} business days. {shippingCopy()}{" "}
+              India is {settings.days} days. {shippingCopy()}{" "}
               <a href="#/help">Shipping and cancellation details</a>.
             </details>
           </div>
@@ -1294,13 +1296,14 @@ function Checkout() {
               <Field key={f[0]} field={f} value={user?.[f[0]]} />
             ))}
           </div>
-          <small>
-            Estimated delivery in India in {settings.days} business days.
-          </small>
+          <small>Estimated delivery in India is {settings.days} days.</small>
           <h3>Payment method</h3>
           <small>
-            All sales are final. No returns or refunds except where required by
-            law.
+            We don’t accept returns. If something isn’t right, please{" "}
+            <a className="textlink" href="#/contact">
+              contact us
+            </a>{" "}
+            so we can help.
           </small>
           <label className="payment">
             <input
@@ -2269,7 +2272,8 @@ function App({ customer, loginButton }) {
         ? find(slug)?.name
         : slug ||
           page.charAt(0).toUpperCase() + page.slice(1) ||
-          "Stickers for laptops, bottles and more") + " | Stickiverse";
+          "Glossy vinyl stickers for laptops, bottles and more") +
+      " | Stickiverse";
   }, [hash, revision]);
   function add(
     id,

@@ -214,9 +214,10 @@ export const originals = [
 export const starterSizes = [5, 7, 10];
 export const defaults = {
   fee: 40,
+  // Matches the deployed database rule when no manager rate has been saved.
   threshold: 150,
   deliveryCost: 40,
-  days: "5–8",
+  days: "3–4",
   promo: "STICK15",
 };
 export const standard = {

@@ -38,19 +38,20 @@ export function About({ pending }) {
             About Stickiverse
           </div>
           <h1>
-            What’s on <em>your laptop?</em>
+            Make it <em>yours.</em>
           </h1>
           <p>
-            Maybe it’s Kohli’s number 18. Maybe it’s a panda in sunglasses. At
-            Stickiverse, you can put them side by side.
+            We started Stickiverse to make it affordable to put a little of
+            yourself on the things you use every day. A laptop lid can fit both
+            your love of cricket and a panda in sunglasses.
           </p>
           <p>
-            Pick your stickers one at a time
+            Choose individual glossy vinyl stickers
             {!pending && priceList.size === 1
               ? " for " + rupees([...priceList][0]) + " each"
               : ""}
-            . Mix cricket with anime, a favourite car with a reaction meme, or
-            build a whole collection around match day.
+            . They’re waterproof and fade-resistant. Try a design on the laptop
+            here, or open a sticker to see it on a bottle.
           </p>
           <a className="btn dark" href={shop()}>
             Shop all stickers <ArrowRight />
@@ -217,7 +218,7 @@ export function Help({ section }) {
       "Delivery in India",
       <>
         <p>
-          Estimated delivery is {settings.days} business days.{" "}
+          Estimated delivery is {settings.days} days.{" "}
           {!settings.threshold || !settings.fee ? (
             "Shipping is free."
           ) : (
@@ -267,10 +268,9 @@ export function Help({ section }) {
       "returns",
       "Returns and damaged orders",
       <p>
-        If a sticker arrives damaged or you receive the wrong design,{" "}
-        <a href="#/contact">contact us</a> with the order number, model number
-        and a description of the issue. All sales are final. We do not accept
-        returns or offer refunds except where required by law.
+        We don’t accept returns. If anything is wrong with your order, please{" "}
+        <a href="#/contact">contact us</a> with your order number and a brief
+        description. We’ll help you find a solution.
       </p>,
     ],
     [

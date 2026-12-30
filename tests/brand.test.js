@@ -30,3 +30,22 @@ test("curated links use real sticker IDs and hide collections with no live desig
     configure();
   }
 });
+
+import { terms, calculate, defaults } from "../src/catalog.js";
+import { changeConfig } from "../src/operations.js";
+test("shipping above ₹219 uses the pre-discount subtotal and still charges COD", () => {
+  const [, rates] = changeConfig({
+    type: "delivery",
+    value: { ...defaults, threshold: 220, days: "3–4" },
+  });
+  try {
+    configure({ delivery: rates });
+    assert.equal(calculate(219, terms()).shipping, 40);
+    assert.equal(calculate(210, terms("", "cod")).total, 269);
+    assert.equal(calculate(220, terms("STICK15", "cod")).total, 206);
+    assert.equal(calculate(220, terms("STICK15", "upi")).total, 187);
+    assert.equal(calculate(220, terms()).shipping, 0);
+  } finally {
+    configure();
+  }
+});
