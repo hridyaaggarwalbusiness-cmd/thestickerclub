@@ -1,3 +1,4 @@
+import { publicCopy } from "./storefront";
 import { matches, liveCollections } from "./edits";
 import { placementMask } from "./placement.js";
 import React, {
@@ -42,7 +43,7 @@ import "@fontsource-variable/dm-sans";
 import "@fontsource-variable/fraunces/full.css";
 import "./style.css";
 import "./shop.css";
-import { About, Help, CareLayout, ContactLinks } from "./Brand";
+import { About, Help, CareLayout, ContactLinks, FloatingChat } from "./Brand";
 import {
   upi,
   categories,
@@ -896,15 +897,15 @@ function Details({ p, popup = false, startSize }) {
             <div className="features">
               <span>
                 <Layers />
-                Glossy vinyl
+                {publicCopy(settings).material}
               </span>
               <span>
                 <Droplets />
-                Waterproof
+                {publicCopy(settings).waterproof}
               </span>
               <span>
                 <ShieldCheck />
-                Fade-resistant
+                {publicCopy(settings).fade}
               </span>
             </div>
             {!!size && (
@@ -1304,11 +1305,10 @@ function Checkout() {
           <small>Estimated delivery in India is {settings.days} days.</small>
           <h3>Payment method</h3>
           <small>
-            We don’t accept returns. If something isn’t right, please{" "}
+            {publicCopy(settings).returns}{" "}
             <a className="textlink" href="#/contact">
-              contact us
-            </a>{" "}
-            so we can help.
+              Contact us
+            </a>
           </small>
           <label className="payment">
             <input
@@ -2059,7 +2059,7 @@ function Footer() {
         <div className="wrap">
           <div>
             <Logo />
-            <p>Your World. Your Stickers.</p>
+            <p>{publicCopy(settings).footer}</p>
           </div>
           <div>
             <b>Explore</b>
@@ -2423,6 +2423,9 @@ function App({ customer, loginButton }) {
         )}
       </main>
       <Footer />
+      {!panel && !notice && !mobileSearch && (!hosted || revision > 0) && (
+        <FloatingChat />
+      )}
       {!panel && onHome && notice && (
         <div role="status" className="added">
           <Check size={18} />

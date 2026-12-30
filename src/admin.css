@@ -1841,9 +1841,115 @@ button.proofViewer.zoomed {
   }
 }
 
-.secureExport {border:0;border-radius:18px;width:min(440px,92vw);padding:26px;color:#30291d}
-.secureExport::backdrop {background:#19140c99}
-.secureExport input[readonly]{font:14px monospace;width:100%;padding:10px}
-.secureExport label:not([hidden]){display:flex;gap:8px;margin:18px 0;align-items:center}
-.secureExport input[type=checkbox]{width:auto}
-.secureExport [role=alert]{color:#a83218}
+.secureExport {
+  border: 0;
+  border-radius: 18px;
+  width: min(440px, 92vw);
+  padding: 26px;
+  color: #30291d;
+}
+.secureExport::backdrop {
+  background: #19140c99;
+}
+.secureExport input[readonly] {
+  font: 14px monospace;
+  width: 100%;
+  padding: 10px;
+}
+.secureExport label:not([hidden]) {
+  display: flex;
+  gap: 8px;
+  margin: 18px 0;
+  align-items: center;
+}
+.secureExport input[type="checkbox"] {
+  width: auto;
+}
+.secureExport [role="alert"] {
+  color: #a83218;
+}
+.siteEditor h2:not(:first-child) {
+  margin-top: 32px;
+  border-top: 1px solid var(--line);
+  padding-top: 24px;
+}
+.siteEditor h3 {
+  margin-top: 24px;
+}
+.siteEditor p {
+  line-height: 1.55;
+  margin-block: 10px;
+}
+.siteEditor .check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.siteEditor a {
+  text-decoration: underline;
+}
+.siteEditor .field textarea {
+  line-height: 1.5;
+  resize: vertical;
+}
+.siteEditor .heroChoice {
+  display: grid;
+  grid-template-columns: 58px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  margin-block: 14px;
+  font-size: 13px;
+  font-weight: 650;
+}
+.heroChoice img {
+  background: white;
+  width: 58px;
+  height: 58px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.heroChoice select {
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+}
+.siteEditor [role="alert"] {
+  color: #ad312a;
+}
+.siteEditor .editGroup {
+  border: 1px solid #dddad2;
+  border-radius: 12px;
+  margin: 10px 0;
+  padding: 14px;
+}
+.editGroup summary {
+  font-weight: 650;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.editChoices {
+  max-height: 240px;
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 4px;
+}
+.editChoices label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  font-size: 14px;
+  padding: 9px 5px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.editChoices label:has(:checked) {
+  background: #ffefca;
+  border-radius: 6px;
+}
+.editChoices input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  accent-color: #181610;
+}

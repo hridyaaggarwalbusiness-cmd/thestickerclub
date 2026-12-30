@@ -1,3 +1,4 @@
+import { publicCopy, chatLink } from "./storefront";
 import React, { useState } from "react";
 import {
   ArrowRight,
@@ -16,19 +17,20 @@ import {
 import { shop, tracePiece } from "./art";
 import { Artwork } from "./bridge";
 import { products, find, settings, upi, COD_FEE } from "./catalog";
-import { edits } from "./edits";
+import { curated } from "./edits";
 import picks from "./homePicks.json";
 import "./brand.css";
 
 const rupees = (n) => "₹" + n.toLocaleString("en-IN");
 export function About({ pending }) {
+  const copy = publicCopy(settings);
   const [selected, choose] = useState(0);
   const available = pending
     ? picks
-    : picks.map((p) => find(p.id)).filter(Boolean);
+    : (copy.picks || picks.map((p) => p.id)).map(find).filter(Boolean);
   const current = available[selected] || available[0];
   const priceList = new Set(products.map((p) => p.price));
-  const groups = edits
+  const groups = curated()
     .map((e) => ({ ...e, designs: e.ids.map(find).filter(Boolean) }))
     .filter((e) => e.designs.length);
   return (
@@ -40,20 +42,17 @@ export function About({ pending }) {
             About Stickiverse
           </div>
           <h1>
-            Make it <em>yours.</em>
+            {copy.aboutTitle} <em>{copy.aboutAccent}</em>
           </h1>
+          <p>{copy.story}</p>
           <p>
-            We started Stickiverse to make it affordable to put a little of
-            yourself on the things you use every day. A laptop lid can fit both
-            your love of cricket and a panda in sunglasses.
-          </p>
-          <p>
-            Choose individual glossy vinyl stickers
+            Choose individual {copy.material.toLowerCase()} stickers
             {!pending && priceList.size === 1
               ? " for " + rupees([...priceList][0]) + " each"
               : ""}
-            . They’re waterproof and fade-resistant. Try a design on the laptop
-            here, or open a sticker to see it on a bottle.
+            . They’re {copy.waterproof.toLowerCase()} and{" "}
+            {copy.fade.toLowerCase()}. Try a design on the laptop here, or open
+            a sticker to see it on a bottle.
           </p>
           <a className="btn dark" href={shop()}>
             Shop all stickers <ArrowRight />
@@ -169,24 +168,39 @@ export function About({ pending }) {
 }
 
 export function ContactLinks() {
+  const { email, phone, second } = publicCopy(settings);
   return (
     <address className="brandContacts">
-      <a href="mailto:stickiverse25@gmail.com">
+      <a href={"mailto:" + email}>
         <Mail />
-        stickiverse25@gmail.com
+        {email}
       </a>
-      <a href="tel:+919619157301">
-        <Phone />
-        +91 96191 57301
-      </a>
-      <a href="tel:+919460980663">
-        <Phone />
-        +91 94609 80663
-      </a>
+      {[...new Set([phone, second].filter(Boolean))].map((n) => (
+        <a key={n} href={"tel:+91" + n}>
+          <Phone />
+          +91 {n.slice(0, 5)} {n.slice(5)}
+        </a>
+      ))}
     </address>
   );
 }
-
+export function FloatingChat() {
+  const copy = publicCopy(settings);
+  return copy.chat ? (
+    <a
+      className="waChat"
+      aria-label="Chat with Stickiverse on WhatsApp"
+      title="Chat on WhatsApp"
+      target="_blank"
+      rel="noopener noreferrer"
+      href={chatLink(copy)}
+    >
+      <MessageCircle className="bubble" aria-hidden="true" />
+      <Phone className="handset" aria-hidden="true" />
+      <span>WhatsApp</span>
+    </a>
+  ) : null;
+}
 export function CareLayout({ contact = false, children }) {
   return (
     <div className="wrap carePage">
@@ -198,7 +212,7 @@ export function CareLayout({ contact = false, children }) {
         <h1>{contact ? "Contact us" : "Help & policies"}</h1>
         <p>
           {contact
-            ? "Asking about a sticker? Include its model number. For an order, include the STV number from your receipt."
+            ? publicCopy(settings).support
             : "Check delivery charges, payment options and what to do if something goes wrong with your order."}
         </p>
         {contact && <ContactLinks />}
@@ -290,30 +304,15 @@ export function Help({ section }) {
       "returns",
       "Returns and damaged orders",
       <p>
-        We don’t accept returns. If anything is wrong with your order, please{" "}
-        <a href="#/contact">contact us</a> with your order number and a brief
-        description. We’ll help you find a solution.
+        {publicCopy(settings).returns} <a href="#/contact">Contact us</a>
       </p>,
     ],
-    [
-      "care",
-      "How to apply a sticker",
-      <p>
-        Choose a smooth, clean, dry surface. Check the placement before you peel
-        off the backing. Press from the centre to the edges to smooth out air
-        bubbles. Keep laptop vents and sensors clear.
-      </p>,
-    ],
+    ["care", "How to apply a sticker", <p>{publicCopy(settings).care}</p>],
     [
       "privacy",
       "Privacy and account data",
       <>
-        <p>
-          We use your account, address and order details to process your
-          purchase and share delivery details with our courier. We keep messages
-          to respond to support requests. Store managers can access UPI
-          screenshots to check payments.
-        </p>
+        <p>{publicCopy(settings).privacy}</p>
         <p>
           Your browser stores your cart, wishlist and session. On a shared
           device, sign out after shopping. To request access to your data or ask

@@ -1,4 +1,4 @@
-import { collections, products } from "./catalog.js";
+import { collections, products, settings } from "./catalog.js";
 
 // Curated groups are display filters only. Never change the tags saved on an order.
 export const edits = [
@@ -22,15 +22,26 @@ export const edits = [
   name,
   ids: models.map((n) => "stv-b1-" + String(n).padStart(3, "0")),
 }));
+import { publicCopy } from "./storefront.js";
+let source, cached;
+export function curated() {
+  if (!cached || source !== settings) {
+    source = settings;
+    cached = (publicCopy(settings).groups || edits).filter(
+      (g) => g.enabled !== false,
+    );
+  }
+  return cached;
+}
 export function matches(p, tag) {
   return (
     !tag ||
     p.tags.includes(tag) ||
-    edits.some((e) => e.name === tag && e.ids.includes(p.id))
+    curated().some((e) => e.name === tag && e.ids.includes(p.id))
   );
 }
 export function liveCollections() {
-  return [...new Set([...edits.map((e) => e.name), ...collections])].filter(
+  return [...new Set([...curated().map((e) => e.name), ...collections])].filter(
     (tag) => products.some((p) => matches(p, tag)),
   );
 }

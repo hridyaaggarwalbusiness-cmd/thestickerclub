@@ -83,6 +83,37 @@ try {
   await shop.goto(base);
 
   await shop.locator(".store .card").first().waitFor();
+  await route("storefront");
+  await p.locator(".siteEditor").waitFor();
+  await p.locator(".editGroup summary").first().click();
+  await p.locator("[name=group0]").fill("Club favourites");
+  await p.locator(".editChoices input").first().check();
+  await fill({
+    phone: "+91 91234 56789",
+    greeting: "Hi, a sticker & a question?",
+    title: "My stickers",
+    story: "One sticker at a time.",
+  });
+  const pickers = p.locator(".heroChoice select");
+  for (const [i, id] of ["cat", "wave", "koi", "moth", "game"].entries())
+    await pickers.nth(i).selectOption(id);
+  await click("Save storefront");
+  await p.getByText("Storefront saved").waitFor();
+  await shop
+    .locator(".slogan")
+    .getByText("My stickers", { exact: false })
+    .waitFor();
+  assert.equal(
+    await shop.locator(".waChat").getAttribute("href"),
+    "https://wa.me/919123456789?text=Hi%2C%20a%20sticker%20%26%20a%20question%3F",
+  );
+  await p.locator("[name=chat]").uncheck();
+  await click("Save storefront");
+  await shop.locator(".waChat").waitFor({ state: "hidden" });
+  assert.equal(await shop.locator("#more-filters option").filter({hasText:"Club favourites"}).count(), 1);
+  console.log(
+    "Live copy, homepage pickers, WhatsApp number, message and visibility passed",
+  );
   const uploaded = shop
     .locator(".store .card")
     .filter({ hasText: "Night garden" });
@@ -158,6 +189,7 @@ try {
   await click("Save settings");
   await p.getByText("Store settings saved").waitFor();
   await shop.getByText("NIGHT20", { exact: true }).first().waitFor();
+  assert.equal(await shop.locator(".waChat").count(), 0);
   await shop.locator(".announcement button").click();
   await click("Add Night garden to cart", shop);
   await click("Shopping bag", shop);

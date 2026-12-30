@@ -1,3 +1,4 @@
+import { publicCopy } from "./storefront";
 import {
   Trophy,
   Volleyball,
@@ -17,7 +18,7 @@ import homePicks from "./homePicks.json";
 import { placementMask } from "./placement.js";
 import React from "react";
 import { Artwork } from "./bridge";
-import { find, products } from "./catalog";
+import { find, products, settings } from "./catalog";
 import { ArrowRight, Tags } from "lucide-react";
 export const shop = (t) => "#/shop/" + encodeURIComponent(t || "");
 export function Logo() {
@@ -129,24 +130,27 @@ export function tracePiece({ currentTarget: image }) {
 }
 
 export function Hero({ inspect, pending }) {
+  const copy = publicCopy(settings);
   const slots = ["cat", "vibes", "smile", "game", "astro"];
   // Use the same image IDs before and after the first live catalog snapshot.
   const featured = pending
     ? homePicks
-    : homePicks.map(({ id }, i) => find(id) || find(slots[i]));
+    : (copy.picks || homePicks.map((p) => p.id)).map(
+        (id, i) => find(id) || find(slots[i]),
+      );
   const other = products.filter((p) => !featured.includes(p));
   return (
     <section className="billboard">
       <div className="poster wrap">
         <div className="slogan">
           <h1>
-            Your World.
+            {copy.title}
             <br />
-            <em>Your Stickers.</em>
+            <em>{copy.accent}</em>
           </h1>
-          <p>Stick different. Be unique.</p>
+          <p>{copy.tagline}</p>
           <a href={shop()} className="btn gold">
-            Shop All <ArrowRight />
+            {copy.action} <ArrowRight />
           </a>
         </div>
         <div className="collage">
