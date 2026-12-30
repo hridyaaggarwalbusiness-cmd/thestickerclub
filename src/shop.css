@@ -780,21 +780,27 @@ header {
   display: block;
   width: 100%;
 }
+.featuredPiece img {
+  mask: linear-gradient(transparent, transparent);
+}
+.featuredPiece {
+  filter: drop-shadow(0 3px 4px #0009);
+}
 .piece:hover,
 .piece:focus-visible {
   transform: translateY(-3%) scale(1.06) rotate(-3deg);
   z-index: 2;
 }
 .cat {
-  width: 42%;
+  width: 39%;
   top: 1%;
-  left: 16%;
+  left: 14%;
   rotate: -4deg;
 }
 .vibes {
   width: 33%;
-  top: 11%;
-  left: 50.5%;
+  top: 8%;
+  left: 54%;
   rotate: 4deg;
 }
 .smile {
@@ -804,14 +810,14 @@ header {
   rotate: -9deg;
 }
 .game {
-  width: 34%;
-  top: 57.5%;
-  left: 32%;
+  width: 30%;
+  top: 52%;
+  left: 34%;
   rotate: 5deg;
 }
 .astro {
-  width: 32%;
-  top: 44%;
+  width: 30%;
+  top: 45%;
   left: 66%;
   rotate: 8deg;
 }
