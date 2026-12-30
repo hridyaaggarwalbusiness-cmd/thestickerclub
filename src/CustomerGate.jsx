@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
-import { cloud, useSubscription } from "./bridge";
-import { Star } from "./art";
+import homePicks from "./homePicks.json";
+import { Artwork, cloud, useSubscription } from "./bridge";
+import { Star, tracePiece } from "./art";
 import { ShieldCheck } from "lucide-react";
 
 // Public web OAuth identifier. Firebase validates the Google credential.
@@ -111,12 +112,12 @@ export default function CustomerGate({ children }) {
       {error && <p role="alert">{error}</p>}
     </>
   );
-  if (session && skipped) return children(null, loginButton);
+  if (skipped && (session || !error)) return children(null, loginButton);
   return (
     <main className="clubEntry">
       <div className="entryArt" aria-hidden="true">
-        {["vibes", "astro", "cat", "smile"].map((id) => (
-          <img key={id} src={"/stickers/" + id + ".webp"} alt="" />
+        {homePicks.slice(0, 4).map(({ id, img }) => (
+          <Artwork key={id} src={img} onLoad={tracePiece} alt="" />
         ))}
         <Star />
         <Star />

@@ -486,7 +486,7 @@ function SortMenu({ value, onChange }) {
     </label>
   );
 }
-function Home() {
+function Home({ pending }) {
   const { q, tag, browse, searchCatalog, wish, resetId, inspect } = useStore();
   const [sort, sortBy] = useState("Featured"),
     [range, filter] = useState("All prices"),
@@ -519,6 +519,26 @@ function Home() {
     sortBy("Featured");
     browse("");
   }
+  if (pending)
+    return (
+      <>
+        <Hero inspect={inspect} pending />
+        <section id="stickers" className="store wrap" aria-busy="true">
+          <div
+            className="facets"
+            role="status"
+            style={{
+              minHeight: 84,
+              alignItems: "center",
+              justifyContent: "center",
+              color: "white",
+            }}
+          >
+            Loading stickers…
+          </div>
+        </section>
+      </>
+    );
   const count = categories.length + 1;
   const columns = (max) => Math.ceil(count / Math.ceil(count / max));
   const model = modelQuery(q);
@@ -2383,7 +2403,7 @@ function App({ customer, loginButton }) {
             <SignInPrompt page={page} />
           </div>
         ) : onHome ? (
-          <Home />
+          <Home pending={hosted && !revision} />
         ) : page === "product" && find(slug) ? (
           <Details p={find(slug)} />
         ) : page === "cart" ? (
