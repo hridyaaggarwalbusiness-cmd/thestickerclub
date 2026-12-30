@@ -803,7 +803,7 @@ function Gallery({ p, size }) {
         >
           <span
             className={"mockup scene" + view}
-            style={{ "--size": Math.min(18, size || 7) }}
+            style={{ "--size": Math.min(18, size || (view === 2 ? 9 : 9.5)) }}
           >
             {view > 0 && (
               <Artwork className="surface" src={mockups[view][1]} alt="" />
