@@ -37,6 +37,13 @@ try {
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(10000);
+    // White paper surrounding a ring with an intentionally white center.
+    await page.route("**/stickers/cat.webp", (route) =>
+      route.fulfill({
+        contentType: "image/svg+xml",
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><rect width="100" height="100" fill="white"/><circle cx="50" cy="50" r="30" stroke="black" fill="white"/></svg>',
+      }),
+    );
     await page.goto(origin || "http://localhost:4788/");
     const cards = page.locator(".store .card");
     await cards.first().waitFor();
@@ -55,9 +62,38 @@ try {
     await page.getByLabel("Explore Cool Cat").click();
     await gallery.getByLabel("Laptop view").click();
     const decal = gallery.locator(".decal");
+    await gallery.locator(".decal[style*=data]").waitFor();
+    const mask = await decal.evaluate((el) => getComputedStyle(el).maskImage);
+    assert.deepEqual(
+      await gallery
+        .locator(".miniDecal")
+        .evaluateAll((els) => els.map((el) => getComputedStyle(el).maskImage)),
+      [mask, mask],
+    );
+    assert.deepEqual(
+      await page.evaluate(async (css) => {
+        const im = new Image();
+        im.src = css.slice(5, -2);
+        await im.decode();
+        const ctx = document.createElement("canvas").getContext("2d");
+        ctx.drawImage(im, 0, 0);
+        return [0, 50].map((x) => ctx.getImageData(x, x, 1, 1).data[3]);
+      }, mask),
+      [0, 255],
+    );
     const originalWidth = (await decal.boundingBox()).width;
     await page.getByRole("button", { name: "10 cm", exact: true }).click();
     assert.ok((await decal.boundingBox()).width > originalWidth);
+    await gallery.getByLabel("Bottle view").click();
+    assert.equal(
+      await decal.evaluate((el) => getComputedStyle(el).maskImage),
+      mask,
+    );
+    await gallery.getByLabel("Sticker view").click();
+    assert.equal(
+      await decal.evaluate((el) => getComputedStyle(el).maskImage),
+      "none",
+    );
     await gallery.getByLabel("Bottle view").click();
     await gallery.getByLabel("Zoom sticker").click();
     await gallery.getByLabel("Zoom out").click();
