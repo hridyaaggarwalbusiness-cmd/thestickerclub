@@ -780,6 +780,7 @@ header {
   display: block;
   width: 100%;
 }
+.entryArt img,
 .featuredPiece img {
   mask: linear-gradient(transparent, transparent);
 }

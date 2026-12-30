@@ -1,3 +1,4 @@
+import homePicks from "./homePicks.json";
 import { placementMask } from "./placement.js";
 import React from "react";
 import { Artwork } from "./bridge";
@@ -88,19 +89,19 @@ export function CategoryIcon({ index }) {
     </svg>
   );
 }
-function tracePiece({ currentTarget: image }) {
+export function tracePiece({ currentTarget: image }) {
   if (image.src.endsWith("/favicon.svg")) return;
   const mask = placementMask(image);
   image.style.webkitMask = mask;
   image.style.mask = mask;
 }
 
-export function Hero({ inspect }) {
+export function Hero({ inspect, pending }) {
   const slots = ["cat", "vibes", "smile", "game", "astro"];
-  const featured = [24, 25, 49, 53, 1].map(
-    (model, i) =>
-      find("stv-b1-" + String(model).padStart(3, "0")) || find(slots[i]),
-  );
+  // Use the same image IDs before and after the first live catalog snapshot.
+  const featured = pending
+    ? homePicks
+    : homePicks.map(({ id }, i) => find(id) || find(slots[i]));
   const other = products.filter((p) => !featured.includes(p));
   return (
     <section className="billboard">
@@ -140,7 +141,10 @@ export function Hero({ inspect }) {
                 className={"piece featuredPiece " + id}
                 key={p.id}
                 aria-label={"Explore " + p.name}
-                onClick={() => inspect(p.id, p.defaultSize)}
+                aria-disabled={pending || undefined}
+                onClick={
+                  pending ? undefined : () => inspect(p.id, p.defaultSize)
+                }
               >
                 <Artwork
                   key={p.img}
