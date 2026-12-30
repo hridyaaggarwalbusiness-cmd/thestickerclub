@@ -1,4 +1,4 @@
-// Mask only the two placement previews. The original image stays intact.
+// Keep the original image intact when displaying a cutout on another surface.
 export function placementMask(image) {
   const scale = Math.min(
     1,

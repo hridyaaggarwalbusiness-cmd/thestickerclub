@@ -1,3 +1,4 @@
+import { placementMask } from "./placement.js";
 import React from "react";
 import { Artwork } from "./bridge";
 import { find, products } from "./catalog";
@@ -87,9 +88,20 @@ export function CategoryIcon({ index }) {
     </svg>
   );
 }
+function tracePiece({ currentTarget: image }) {
+  if (image.src.endsWith("/favicon.svg")) return;
+  const mask = placementMask(image);
+  image.style.webkitMask = mask;
+  image.style.mask = mask;
+}
+
 export function Hero({ inspect }) {
   const slots = ["cat", "vibes", "smile", "game", "astro"];
-  const other = products.filter((p) => !slots.includes(p.id));
+  const featured = [24, 25, 49, 53, 1].map(
+    (model, i) =>
+      find("stv-b1-" + String(model).padStart(3, "0")) || find(slots[i]),
+  );
+  const other = products.filter((p) => !featured.includes(p));
   return (
     <section className="billboard">
       <div className="poster wrap">
@@ -120,17 +132,23 @@ export function Hero({ inspect }) {
           {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
             <Star key={n} className={"shine s" + n} />
           ))}
-          {slots.map((id) => {
-            const p = find(id) || other.shift();
+          {slots.map((id, i) => {
+            const p = featured[i] || other.shift();
             if (!p) return null;
             return (
               <button
-                className={"piece " + id}
-                key={id}
+                className={"piece featuredPiece " + id}
+                key={p.id}
                 aria-label={"Explore " + p.name}
                 onClick={() => inspect(p.id, p.defaultSize)}
               >
-                <Artwork src={p.img} alt={p.name} fetchPriority="high" />
+                <Artwork
+                  key={p.img}
+                  onLoad={tracePiece}
+                  src={p.img}
+                  alt={p.name}
+                  fetchPriority="high"
+                />
               </button>
             );
           })}
