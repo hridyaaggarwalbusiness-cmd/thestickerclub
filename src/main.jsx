@@ -1,3 +1,4 @@
+import { placementMask } from "./placement.js";
 import React, {
   useEffect,
   useState,
@@ -750,6 +751,17 @@ function shippingCopy() {
         " before discounts.";
 }
 function Gallery({ p, size }) {
+  const [outline, setOutline] = useState(null);
+  const mask =
+    outline?.src === p.img
+      ? outline.mask
+      : "linear-gradient(transparent,transparent)";
+  const placement = { mask, WebkitMask: mask };
+  function trace(event) {
+    const image = event.currentTarget;
+    if (image.src.endsWith("/favicon.svg")) return;
+    setOutline({ src: p.img, mask: placementMask(image) });
+  }
   const [view, setView] = useState(0),
     [zoomed, zoom] = useState(false);
   return (
@@ -766,8 +778,19 @@ function Gallery({ p, size }) {
               zoom(false);
             }}
           >
-            <Artwork src={file || p.img} alt="" />
-            {file && <Artwork src={p.img} className="miniDecal" alt="" />}
+            <Artwork
+              src={file || p.img}
+              alt=""
+              onLoad={file ? undefined : trace}
+            />
+            {file && (
+              <Artwork
+                src={p.img}
+                style={placement}
+                className="miniDecal"
+                alt=""
+              />
+            )}
           </button>
         ))}
       </div>
@@ -785,7 +808,12 @@ function Gallery({ p, size }) {
             {view > 0 && (
               <Artwork className="surface" src={mockups[view][1]} alt="" />
             )}
-            <Artwork className="decal" src={p.img} alt={p.name} />
+            <Artwork
+              style={view ? placement : undefined}
+              className="decal"
+              src={p.img}
+              alt={p.name}
+            />
           </span>
           {view > 0 && <small>Placement preview</small>}
           {zoomed ? <ZoomOut /> : <ZoomIn />}
