@@ -361,3 +361,92 @@
     gap: 14px;
   }
 }
+.waChat {
+  position: fixed;
+  z-index: 6;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  background: #087746;
+  border: 2px solid white;
+  border-radius: 60px;
+  color: white;
+  box-shadow: 0 5px 17px #14281740;
+  padding: 10px 18px 10px 11px;
+  font-weight: 700;
+  font-size: 15px;
+}
+.waChat:hover {
+  background: #065f39;
+  transform: translateY(-2px);
+}
+.waChat .bubble {
+  width: 30px;
+  height: 30px;
+  stroke-width: 1.75;
+}
+.waChat .handset {
+  position: absolute;
+  width: 13px;
+  height: 13px;
+  left: 19.5px;
+  top: 18px;
+  fill: white;
+}
+.waChat:focus-visible {
+  outline-color: #171512;
+}
+@media (max-width: 740px) {
+  .waChat {
+    padding: 9px;
+    right: 10px;
+    bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .waChat .handset {
+    left: 17.5px;
+    top: 17px;
+  }
+  .waChat span {
+    display: none;
+  }
+}
+@media print {
+  .waChat {
+    display: none;
+  }
+}
+.brandContacts a,
+.questions p,
+.story p,
+.careIntro p,
+footer p,
+.features span,
+.storyIntro h1 {
+  overflow-wrap: anywhere;
+}
+.editRows span {
+  overflow-wrap: anywhere;
+}
+.slogan {
+  max-width: 53%;
+}
+.slogan h1 {
+  overflow-wrap: anywhere;
+}
+.slogan p {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 580px) {
+  .slogan {
+    max-width: 100%;
+  }
+  .slogan .btn {
+    max-width: 32vw;
+    padding-inline: 8px;
+    white-space: normal;
+    line-height: 1.1;
+  }
+}

@@ -1,3 +1,4 @@
+import { parseStorefront } from "./storefront.js";
 import {
   defaults,
   legacyTags,
@@ -78,7 +79,15 @@ export function changeConfig(b) {
     );
     return [
       "delivery",
-      { fee, threshold, deliveryCost, days, promo: promo || "", revision: rev },
+      {
+        fee,
+        threshold,
+        deliveryCost,
+        days,
+        promo: promo || "",
+        revision: rev,
+        ...(v.storefront ? { storefront: parseStorefront(v.storefront) } : {}),
+      },
     ];
   }
   if (type === "discounts") {

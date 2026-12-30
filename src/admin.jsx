@@ -1,3 +1,6 @@
+import { edits } from "./edits";
+import homePicks from "./homePicks.json";
+import { fields, publicCopy, parseStorefront } from "./storefront";
 import { flyer, seller, pickupWindow } from "../shipping/parcel.js";
 import {
   shippingReady,
@@ -201,6 +204,7 @@ const pages = {
   Expenses: ReceiptText,
   Reports: ChartNoAxesCombined,
   Inbox: Mail,
+  Storefront: Store,
 };
 const route = () =>
   Object.keys(pages).find((p) => p.toLowerCase() === location.hash.slice(2)) ||
@@ -849,7 +853,9 @@ function Workspace({
             ) : page === "Payments" ? (
               <Payments />
             ) : page === "Shipping" ? (
-              <Shipping />
+              <Shipping key={settings.revision || 0} />
+            ) : page === "Storefront" ? (
+              <StorefrontEditor />
             ) : page === "Customers" ? (
               <Customers />
             ) : (
@@ -3292,6 +3298,246 @@ function CouponEditor({ c }) {
     </Modal>
   );
 }
+function StorefrontEditor() {
+  const { save, busy, sandbox } = useAdmin();
+  const [base, setBase] = useState(() => ({ ...settings }));
+  const [content, setContent] = useState(() => publicCopy(base));
+  const live = catalog.filter((p) => p.state === "Live");
+  const initial = homePicks.map((p) => p.id);
+  const chosen = content.picks || initial;
+  const groups = content.groups || edits;
+  function changeGroup(i, patch) {
+    update(
+      "groups",
+      groups.map((g, j) => (i === j ? { ...g, ...patch } : g)),
+    );
+  }
+
+  const [error, fail] = useState("");
+  function update(name, value) {
+    setContent((prev) => ({ ...prev, [name]: value }));
+    fail("");
+  }
+  const launch = hosted && !sandbox && !base.revision;
+  const stale = (base.revision || 0) !== (settings.revision || 0);
+  async function submit(e) {
+    e.preventDefault();
+    try {
+      const storefront = parseStorefront(content);
+      if (
+        storefront.groups?.some((g) =>
+          categories.some((c) => c.toLowerCase() === g.name.toLowerCase()),
+        )
+      )
+        throw Error(
+          "Choose a collection name different from a sticker category.",
+        );
+      if (
+        storefront.picks &&
+        storefront.picks.some((id) => !live.some((p) => p.id === id))
+      )
+        throw Error("Replace unavailable homepage designs before saving.");
+      const value = {
+        ...base,
+        ...(launch ? { threshold: 220, days: "3–4" } : {}),
+        storefront,
+      };
+      const revision = base.revision || 0;
+      if (
+        await save(
+          "config",
+          { type: "delivery", value, revision },
+          "Storefront saved",
+        )
+      ) {
+        setBase({ ...value, revision: revision + 1 });
+        setContent(storefront);
+        fail("");
+      }
+    } catch (e) {
+      fail(e.message);
+    }
+  }
+  function field(name) {
+    const [label, , max] = fields[name];
+    const Input = max > 110 ? "textarea" : "input";
+    return (
+      <label key={name} className="field">
+        {label}
+        <Input
+          name={name}
+          type={
+            name === "email"
+              ? "email"
+              : name === "phone" || name === "second"
+                ? "tel"
+                : "text"
+          }
+          required={name !== "second"}
+          maxLength={max}
+          rows={max > 400 ? 5 : 3}
+          value={content[name]}
+          onChange={(e) => update(name, e.target.value)}
+        />
+      </label>
+    );
+  }
+  return (
+    <>
+      <Title
+        name="Storefront"
+        description="Manage the public website. Saved changes appear for everyone."
+      />
+      <form className="box settings siteEditor" onSubmit={submit}>
+        <h2>Contact & WhatsApp</h2>
+        <p>
+          Use public business details only. The first number receives WhatsApp
+          chats.
+        </p>
+        {field("email")}
+        <div className="two">
+          {field("phone")}
+          {field("second")}
+        </div>
+        <label className="check">
+          <input
+            name="chat"
+            type="checkbox"
+            checked={content.chat}
+            onChange={(e) => update("chat", e.target.checked)}
+          />{" "}
+          Show floating WhatsApp button
+        </label>
+        {field("greeting")}
+        <h2>Homepage</h2>
+        <div className="two">
+          {field("title")}
+          {field("accent")}
+        </div>
+        {field("tagline")}
+        {field("action")}
+        <h3>Featured stickers</h3>
+        <p>
+          Choose five distinct live designs. The same set appears on the About
+          page.
+        </p>
+        {chosen.map((id, i) => {
+          const item = live.find((p) => p.id === id);
+          return (
+            <label className="heroChoice" key={i}>
+              {item ? <Artwork src={item.img} alt="" /> : <span />}
+              <span>
+                Position {i + 1}
+                <select
+                  value={id}
+                  onChange={(e) =>
+                    update(
+                      "picks",
+                      chosen.map((v, j) => (j === i ? e.target.value : v)),
+                    )
+                  }
+                >
+                  {!item && <option value={id}>Choose a live design</option>}
+                  {live.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.designNumber ? "#" + p.designNumber + " · " : ""}
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </span>
+            </label>
+          );
+        })}
+        <h2>Collections</h2>
+        <p>
+          Choose designs for the About page and the Collections menu. The first
+          two selected designs form each cover. Empty collections stay hidden.
+        </p>
+        {groups.map((group, i) => (
+          <details className="editGroup" key={i}>
+            <summary>
+              {group.name} ·{" "}
+              {live.filter((p) => group.ids.includes(p.id)).length} designs
+            </summary>
+            <label className="field">
+              Collection name
+              <input
+                maxLength={32}
+                name={"group" + i}
+                value={group.name}
+                onChange={(e) => changeGroup(i, { name: e.target.value })}
+              />
+            </label>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={group.enabled !== false}
+                onChange={(e) => changeGroup(i, { enabled: e.target.checked })}
+              />{" "}
+              Show collection
+            </label>
+            <div className="editChoices">
+              {live.map((p) => (
+                <label key={p.id}>
+                  <input
+                    type="checkbox"
+                    checked={group.ids.includes(p.id)}
+                    onChange={(e) =>
+                      changeGroup(i, {
+                        ids: e.target.checked
+                          ? [...group.ids, p.id]
+                          : group.ids.filter((id) => id !== p.id),
+                      })
+                    }
+                  />
+                  {p.designNumber ? "#" + p.designNumber + " · " : ""}
+                  {p.name}
+                </label>
+              ))}
+            </div>
+          </details>
+        ))}
+        <h2>About Stickiverse</h2>
+        <div className="two">
+          {field("aboutTitle")}
+          {field("aboutAccent")}
+        </div>
+        {field("story")}
+        {field("footer")}
+        <h2>Product details</h2>
+        {field("material")}
+        <div className="two">
+          {field("waterproof")}
+          {field("fade")}
+        </div>
+        <h2>Support & policies</h2>
+        {field("support")}
+        {field("returns")}
+        {field("care")}
+        {field("privacy")}
+        <p>
+          Manage rates and delivery estimates in{" "}
+          <a href="#/shipping">Shipping</a>.
+        </p>
+        {launch && (
+          <p role="status">
+            This first save will also activate free delivery above ₹219 and a
+            3–4 day estimate. Standard delivery stays ₹40.
+          </p>
+        )}
+        {stale && (
+          <p role="alert">Settings changed elsewhere. Reload before saving.</p>
+        )}
+        {error && <p role="alert">{error}</p>}
+        <button type="submit" className="gold" disabled={busy || stale}>
+          {busy ? "Saving…" : "Save storefront"}
+        </button>
+      </form>
+    </>
+  );
+}
+
 function Shipping() {
   const { save, busy, sandbox } = useAdmin(),
     proposed = hosted && !sandbox && !settings.revision,
@@ -3303,6 +3549,7 @@ function Shipping() {
     const b = info(e);
     const value = {
       ...b,
+      ...(draft.storefront ? { storefront: draft.storefront } : {}),
       fee: +b.fee,
       threshold: +b.threshold,
       deliveryCost: +b.deliveryCost,

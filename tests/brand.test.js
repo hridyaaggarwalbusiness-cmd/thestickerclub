@@ -49,3 +49,20 @@ test("shipping above ₹219 uses the pre-discount subtotal and still charges COD
     configure();
   }
 });
+
+import { parseStorefront, chatLink } from "../src/storefront.js";
+
+test("chat stays on WhatsApp and uses the manager's public contact details", () => {
+  const copy = parseStorefront({
+    phone: "+91 96191 57301",
+    greeting: "Question & order #1?",
+    second: "",
+  });
+  const link = new URL(chatLink(copy));
+  assert.equal(link.origin + link.pathname, "https://wa.me/919619157301");
+  assert.equal(link.searchParams.get("text"), copy.greeting);
+  assert.equal(copy.second, "");
+  assert.throws(() => parseStorefront({ phone: "bad" }));
+  assert.throws(() => parseStorefront({ email: "invalid" }));
+  assert.throws(() => parseStorefront({ picks: Array(5).fill("same") }));
+});
